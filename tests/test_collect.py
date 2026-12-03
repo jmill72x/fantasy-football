@@ -24,9 +24,29 @@ def _git(*args, cwd=None):
                           capture_output=True, text=True).stdout.strip()
 
 
+def _remote_main(bare):
+    """The bare remote's main, named with --git-dir.
+
+    Under `safe.bareRepository = explicit` (Jeff's ~/.gitconfig since 12-02)
+    git refuses a bare repo it finds by walking up from the cwd, so
+    `git rev-parse` with cwd=bare exits 128. Naming it with --git-dir is the
+    explicit form the setting allows.
+    """
+    return _git("--git-dir", str(bare), "rev-parse", "main")
+
+
 @pytest.fixture
-def data_repo(tmp_path):
-    """A clone of a temp bare repo, on main, with a top-level manifest."""
+def data_repo(tmp_path, monkeypatch):
+    """A clone of a temp bare repo, on main, with a top-level manifest.
+
+    Every git call in these tests, the collect code's included, runs with
+    `safe.bareRepository = explicit` whatever the machine's own config says,
+    so a call that leans on finding a bare repo implicitly fails everywhere,
+    not only on a machine that happens to set it (12-03).
+    """
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.bareRepository")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "explicit")
     bare = tmp_path / "remote.git"
     _git("init", "-q", "--bare", "-b", "main", str(bare))
     repo = tmp_path / "data"
@@ -161,8 +181,7 @@ def test_end_to_end_cli_into_scratch_archive_and_bare_repo(
 
     # Pushed: the bare remote's main is the local main, one new commit, and
     # the commit touches only the two units and the manifest.
-    assert _git("rev-parse", "main", cwd=bare) == _git("rev-parse", "HEAD",
-                                                        cwd=repo)
+    assert _remote_main(bare) == _git("rev-parse", "HEAD", cwd=repo)
     msg = _git("log", "-1", "--format=%s", cwd=repo)
     assert msg.startswith("chore: automated: 2026 CBS pages")
     files = _git("show", "--name-only", "--format=", "HEAD", cwd=repo)
@@ -267,7 +286,7 @@ def test_failed_push_is_reported_and_goes_out_with_the_next_run(
     _git("remote", "set-url", "origin", good, cwd=repo)
     steps = col.commit_and_push(str(repo), [], "unused")
     assert [(s.where, s.status) for s in steps] == [("push", col.OK)]
-    assert _git("rev-parse", "main", cwd=bare) == local
+    assert _remote_main(bare) == local
 
 
 def test_repo_off_main_is_refused_and_others_staged_work_stays_out(
@@ -406,7 +425,7 @@ def test_a_hand_made_manifest_line_is_never_committed(
     assert "MANIFEST.sha256" in bad[0].detail and "nothing committed" in bad[0].detail
     assert "0" * 64 not in bad[0].detail          # names no line content
     assert _git("rev-parse", "HEAD", cwd=repo) == head
-    assert _git("rev-parse", "main", cwd=bare) == head
+    assert _remote_main(bare) == head
     # The hand line is left where it was: on disk, and staged if it was.
     assert _hand_line(repo) in man.read_text()
     staged = _git("show", ":MANIFEST.sha256", cwd=repo)
@@ -470,7 +489,7 @@ def test_a_hand_edit_inside_a_committed_unit_is_refused(
     assert "differ from HEAD" in bad[0].detail
     assert "HAND-EDITED-ROW" not in bad[0].detail  # names no content
     assert _git("rev-parse", "HEAD", cwd=repo) == head
-    assert _git("rev-parse", "main", cwd=bare) == head
+    assert _remote_main(bare) == head
     # The top-level manifest was not touched.
     assert _git("status", "--porcelain", "--", "MANIFEST.sha256",
                 cwd=repo) == ""
@@ -548,6 +567,6 @@ def test_a_failed_git_call_on_the_exists_path_is_a_refusal(
     assert "git %s failed (exit 128)" % subcommand in bad[0].detail
     assert "HAND-EDITED-ROW" not in bad[0].detail  # git's stderr is not quoted
     assert _git("rev-parse", "HEAD", cwd=repo) == head
-    assert _git("rev-parse", "main", cwd=bare) == head
+    assert _remote_main(bare) == head
     assert _git("status", "--porcelain", "--", "MANIFEST.sha256",
                 cwd=repo) == ""

@@ -30,6 +30,27 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
+## BARE REPO 2026-12-03: staged on `john/bare-repo-explicit` (board 669e2ff8)
+
+Worktree `~/Projects/.worktrees/ff-bare-repo`, off `a4fff23`.
+
+- **The break:** Jeff's `~/.gitconfig` sets `safe.bareRepository = explicit` (seen
+  12-02), so git refuses a bare repo it finds from the cwd. Five asserts in
+  `tests/test_collect.py` ran `git rev-parse main` with cwd = the scratch bare remote:
+  9 tests failed (exit 128) on main.
+- **The fix (tests only):** `_remote_main(bare)` names the bare remote with `--git-dir`.
+  The `data_repo` fixture now pins `safe.bareRepository = explicit` through
+  `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0`, so every git call in those tests, `sffl.collect`'s
+  own (commit and push into the bare remote) included, runs under the setting on any
+  machine. Red check: one call put back to cwd=bare fails with `GIT_CONFIG_GLOBAL=/dev/null`.
+- **Live path: no change needed.** `sffl.collect` runs every git call as `git -C <data
+  repo>`, a normal clone (`~/Projects/fantasy-football-data`, `--is-bare-repository`
+  false), pushing to GitHub over ssh; nothing in `src/` or `ops/` finds a bare repo
+  implicitly. The pinned fixture covers the local push into a bare remote as well.
+- **Verified:** full suite in the worktree 1367 passed (`pytest -q`, with a stdlib-only
+  `.venv` made by `/usr/bin/python3 -m venv .venv` for the 4 `test_fetch_injuries` tests,
+  and `data/weekly/2025` linked for the 3 game-log tests).
+
 ## DISCORD POSTER 2026-12-02: staged on `john/discord-post-release`
 
 Worktree `~/Projects/.worktrees/ff-discord-post-release`, off `65a59dc`. Jeff approved
@@ -51,8 +72,8 @@ Worktree `~/Projects/.worktrees/ff-discord-post-release`, off `65a59dc`. Jeff ap
   check, which fails whenever anything does. 1367 collected.
 - **Next:** after merge, the next alert run (Fri 12-04 16:45 if merged by then) is the
   first live post through the release copy; check its log for the poster's line and no
-  `[DISCORD DELIVERY FAILED]`. `test_collect` needs `--git-dir`
-  (or `GIT_DIR`) on its bare-repo git calls to survive `safe.bareRepository = explicit`.
+  `[DISCORD DELIVERY FAILED]`. The 9 `test_collect` failures are fixed on
+  `john/bare-repo-explicit` (BARE REPO above).
 
 ## WR FLOOR 2026-11-26: staged on `john/wr-floor` (board 11a2bd50)
 
