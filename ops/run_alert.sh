@@ -21,6 +21,13 @@
 # failures elsewhere without that trap.
 set -uo pipefail
 
+# /usr/bin/git and /usr/bin/python3 are xcrun shims that pick their binary
+# from a per-user lookup cache an agent could rewrite; with this set they
+# ignore it (board 434c0ddd, 2026-12-03). The plists set it too, and sffl
+# sets it again on every git and discord-post call (src/sffl/shims.py), so
+# it holds even under a plist that was never reinstalled.
+export xcrun_nocache=1
+
 KIND="${1:?usage: run_alert.sh tuesday|friday|sunday [--dry-run]}"
 
 # A plain scalar, not an array: `/bin/bash` on macOS is 3.2.57 (Apple ships

@@ -35,6 +35,8 @@ import subprocess
 import sys
 import urllib.request
 
+from sffl.shims import child_env
+
 LEAGUE_URL_PREFIX = (
     "https://stripesfantasyfootballleague.football.cbssports.com/")
 
@@ -266,7 +268,10 @@ def send_discord(title, body, dry_run=False, actions=None,
     # poster's line would land in the log ahead of the digest it reports on.
     sys.stdout.flush()
     try:
-        proc = runner(argv, input=text.encode("utf-8"))
+        # xcrun_nocache=1 (sffl.shims): the poster starts with
+        # #!/usr/bin/python3, an xcrun shim whose lookup cache an agent could
+        # rewrite.
+        proc = runner(argv, input=text.encode("utf-8"), env=child_env())
     except FileNotFoundError:
         raise RuntimeError(
             "jarvis discord-post not found at %s" % poster) from None

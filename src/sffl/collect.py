@@ -37,7 +37,9 @@ import shlex
 import shutil
 import subprocess
 
-MANIFEST = "MANIFEST.sha256"
+from sffl.shims import child_env
+
+MANIFEST ="MANIFEST.sha256"
 NOTE = "COLLECTED.txt"
 
 # Bounded so a hung ssh or push can't hold the launchd job open for long.
@@ -241,8 +243,10 @@ def to_pi(unit_path, host, root, season, week, unit, runner=subprocess.run):
 
 
 def _git(repo, args, runner, timeout=60, env=None):
+    # Every git call carries xcrun_nocache=1 (sffl.shims): `git` here is the
+    # /usr/bin/git xcrun shim, whose lookup cache an agent could rewrite.
     return runner(["git", "-C", repo] + args, capture_output=True, text=True,
-                  timeout=timeout, env=env)
+                  timeout=timeout, env=child_env(env))
 
 
 def _git_refusal(where, unit, what, result):

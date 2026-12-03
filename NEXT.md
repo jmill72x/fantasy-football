@@ -22,13 +22,37 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1367` passed
+- full_suite: `1375` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## XCRUN NOCACHE 2026-12-03: staged on `john/xcrun-nocache` (board 434c0ddd)
+
+Worktree `~/Projects/.worktrees/ff-xcrun-nocache`, off `8cf40f1`. Ultron's H2.
+
+- **The hole:** `/usr/bin/git` and `/usr/bin/python3` are xcrun shims that pick their
+  binary from a per-user lookup cache any process running as Jeff can write. The jobs
+  reach them through `sffl collect` (`git` from PATH, the data repo's commit and push
+  included) and `send_discord` (the release `discord-post` is `#!/usr/bin/python3 -I`).
+  The venv's python is not one: `.venv/bin/python3` links straight to
+  `/Library/Developer/CommandLineTools/usr/bin/python3`.
+- **The fix, three layers:** `EnvironmentVariables` `xcrun_nocache=1` in the three repo
+  plists; `export xcrun_nocache=1` at the top of `ops/run_alert.sh` (before any command);
+  and `sffl.shims.child_env()` on every `collect._git` call and the `send_discord` runner
+  call, so it holds under a plist that was never reinstalled. ssh/scp/security are real
+  binaries, not shims, and are left alone.
+- **Tests:** `tests/test_xcrun_nocache.py` (8): plist parse per kind, `child_env` copies
+  without mutating, every git call of a commit-and-push carries it (push keeps
+  `GIT_SSH_COMMAND`), the poster gets it live and dry run, and `run_alert.sh` run for real
+  with a stub python shows the flag on the week calc, fetch, alert and collect. Red check:
+  7 of 8 fail with `src`/`ops` stashed. Full suite 1375 passed in the worktree.
+- **Next (Jeff, after merge):** the live jobs run the repo's `run_alert.sh`, so the export
+  is in force at the next fire with no reinstall; the plist layer needs the three plists
+  reinstalled (launchd is Vision's scope; the exact line is in the 12-03 report).
 
 ## BARE REPO 2026-12-03: staged on `john/bare-repo-explicit` (board 669e2ff8)
 

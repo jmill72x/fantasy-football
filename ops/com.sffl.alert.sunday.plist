@@ -4,6 +4,10 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.sffl.alert.sunday</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>xcrun_nocache</key><string>1</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
     <string>/Users/jeff/Projects/fantasy-football/ops/run_alert.sh</string>
