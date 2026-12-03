@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 
@@ -228,6 +229,22 @@ class _FakeRunner(object):
         if self.raises is not None:
             raise self.raises
         return subprocess.CompletedProcess(argv, self.returncode)
+
+
+def test_discord_poster_is_the_pinned_release_copy():
+    # The launchd jobs run this poster, so it must be the release worktree,
+    # never the jarvis main checkout, where an uncommitted edit would run
+    # inside the jobs (Jeff, 2026-12-02).
+    home = os.path.expanduser("~")
+    assert notify.DISCORD_POSTER == os.path.join(
+        home, "Projects", ".worktrees", "jarvis-release", "bin",
+        "discord-post")
+    assert "/Projects/jarvis/" not in notify.DISCORD_POSTER
+    # The default is what `send_discord` uses when no `poster=` is passed.
+    run = _FakeRunner()
+    notify.send_discord("SFFL Tuesday", "body", dry_run=True, runner=run)
+    (argv, _kwargs), = run.calls
+    assert argv[0] == notify.DISCORD_POSTER
 
 
 def test_send_discord_dry_run_passes_flag():

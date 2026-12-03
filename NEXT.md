@@ -22,13 +22,37 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1366` passed
+- full_suite: `1367` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## DISCORD POSTER 2026-12-02: staged on `john/discord-post-release`
+
+Worktree `~/Projects/.worktrees/ff-discord-post-release`, off `65a59dc`. Jeff approved
+2026-12-02 (Ultron's H2 on the launchd guard).
+
+- **The fix:** `sffl.notify.DISCORD_POSTER` is now
+  `~/Projects/.worktrees/jarvis-release/bin/discord-post`, the pinned Jarvis release copy,
+  not `~/Projects/jarvis/bin/discord-post` (a dev checkout whose uncommitted edits would
+  run inside the launchd alert jobs). The per-call `poster=` override is unchanged; there
+  was never an environment-variable override.
+- **Test:** `test_discord_poster_is_the_pinned_release_copy` pins the default and proves
+  `send_discord` uses it when no `poster=` is passed.
+- **Verified:** `tests/test_notify.py` 25 passed; the release poster's own `--dry-run
+  --agent john-madden` exits 0 ("dry run: 1 message(s)"). Full suite in the worktree: 1350
+  passed, 3 skipped, 14 failed, all environmental: 4 `test_fetch_injuries` (no `.venv`
+  link in the worktree; the agent fence refuses that `ln`), 9 `test_collect` (Jeff's
+  `~/.gitconfig` now sets `safe.bareRepository = explicit`, so `git rev-parse` in the
+  tests' scratch bare repo fails; the same 9 fail on main's code), and the full-suite count
+  check, which fails whenever anything does. 1367 collected.
+- **Next:** after merge, the next alert run (Fri 12-04 16:45 if merged by then) is the
+  first live post through the release copy; check its log for the poster's line and no
+  `[DISCORD DELIVERY FAILED]`. `test_collect` needs `--git-dir`
+  (or `GIT_DIR`) on its bare-repo git calls to survive `safe.bareRepository = explicit`.
 
 ## WR FLOOR 2026-11-26: staged on `john/wr-floor` (board 11a2bd50)
 

@@ -208,7 +208,14 @@ def send(topic, title, body, dry_run=False, actions=None):
 # can also mean the poster IS there but its shebang interpreter is not:
 # exec reports ENOENT for both, so that message names the poster's path
 # either way - check its `#!` line before assuming the file is missing.
-DISCORD_POSTER = os.path.expanduser("~/Projects/jarvis/bin/discord-post")
+#
+# THE PINNED RELEASE COPY, NOT THE JARVIS MAIN CHECKOUT: the launchd alert
+# jobs run this, and `~/Projects/jarvis` is a dev checkout, so an uncommitted
+# edit there would run inside them as Jeff. The release worktree moves only
+# when Jarvis cuts a release (Jeff, 2026-12-02). Tests and callers override
+# it per call with `poster=`.
+DISCORD_POSTER = os.path.expanduser(
+    "~/Projects/.worktrees/jarvis-release/bin/discord-post")
 
 
 def send_discord(title, body, dry_run=False, actions=None,
