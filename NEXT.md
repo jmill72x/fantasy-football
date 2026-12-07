@@ -22,13 +22,36 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1375` passed
+- full_suite: `1379` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## SANDBOX TEMP 2026-12-06: staged on `john/sandbox-tmp` (board 6fe55c9e)
+
+Worktree `~/Projects/.worktrees/ff-sandbox-tmp`, off `0d23a3f`.
+
+- **The break:** Jarvis's 12-06 sandbox trial: 4 `test_fetch_injuries` tests fail
+  inside the macOS sandbox. On macOS 27, `mktemp -t X` (and `mktemp -d` with no
+  template) ignore `$TMPDIR` and use the per-user temp folder, which the sandbox refuses.
+  Confirmed outside the sandbox too: with the old script, nothing appears in `$TMPDIR`.
+- **The fix:** every `ops/*.sh` mktemp takes a full template,
+  `TMP_ROOT="${TMPDIR:-/tmp}"` then `mktemp "${TMP_ROOT%/}/name.XXXXXX"` (the `%/` copes
+  with macOS's trailing slash). `fetch_injuries.sh`'s stream file and
+  `lint_run_alert.sh`'s hits file (was a fixed `/tmp/lint_run_alert.hits`, now removed
+  by an EXIT trap). Behaviour otherwise unchanged.
+- **Swept, nothing else to fix:** Python uses `tempfile`/`tmp_path` (both honour
+  `$TMPDIR`); no `ps`/`pgrep`/`lsof`; no Unix sockets (`tests/conftest.py` only blocks
+  AF_INET/AF_INET6). The `/private/tmp/...` paths in `poc/` are old scratchpad
+  constants in one-off scripts no test runs.
+- **Tests:** `tests/test_sandbox_temp.py` (4): static, every ops mktemp has the template
+  and no ops script names a fixed `/tmp` path; live, `fetch_injuries.sh` puts its one
+  stream file in `$TMPDIR` and removes it, and `lint_run_alert.sh` passes and leaves
+  `$TMPDIR` empty. Red check: 3 of 4 fail with `ops` stashed. Full suite 1379 passed.
+  Not run inside the sandbox itself (Jarvis's trial is the check).
 
 ## XCRUN NOCACHE 2026-12-03: staged on `john/xcrun-nocache` (board 434c0ddd)
 

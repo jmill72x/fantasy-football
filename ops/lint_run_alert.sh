@@ -27,6 +27,12 @@ cd "$(dirname "$0")"
 
 SCRIPT="run_alert.sh"
 
+# Hits go to a private temp file under $TMPDIR (a full template: on macOS 27
+# `mktemp -t` ignores $TMPDIR, and the sandbox refuses a fixed /tmp path).
+TMP_ROOT="${TMPDIR:-/tmp}"
+HITS="$(mktemp "${TMP_ROOT%/}/lint_run_alert.XXXXXX")"
+trap 'rm -f "$HITS"' EXIT
+
 grep -q 'set -u' "$SCRIPT" || {
     echo "FAIL: $SCRIPT no longer sets -u; this guard assumes it does, since" >&2
     echo "the hazard it checks for only bites under set -u." >&2
@@ -41,7 +47,7 @@ grep -q 'set -u' "$SCRIPT" || {
 if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*\[@\]\}' "$SCRIPT" \
         | grep -vE '^[0-9]+:[[:space:]]*#' \
         | grep -vE '\[@\]\+"\$\{[A-Za-z_][A-Za-z0-9_]*\[@\]\}"' \
-        > /tmp/lint_run_alert.hits 2>/dev/null; then
+        > "$HITS" 2>/dev/null; then
     echo "FAIL: $SCRIPT expands an array as \"\${NAME[@]}\" without the" >&2
     echo "bash-3.2-safe \${NAME[@]+\"\${NAME[@]}\"} guard, in a script that" >&2
     echo "sets 'set -u'. On macOS's /bin/bash (3.2), an EMPTY such array" >&2
@@ -50,11 +56,9 @@ if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*\[@\]\}' "$SCRIPT" \
     echo "non-empty array) passed. Either add the guard idiom or switch to" >&2
     echo "a scalar (see the DRY_RUN_FLAG comment in $SCRIPT). Offending" >&2
     echo "line(s):" >&2
-    cat /tmp/lint_run_alert.hits >&2
-    rm -f /tmp/lint_run_alert.hits
+    cat "$HITS" >&2
     exit 1
 fi
-rm -f /tmp/lint_run_alert.hits
 
 # Confirm the syntax is valid under the bash that will actually run it in
 # production - the shebang is #!/bin/bash, and macOS's /bin/bash is always

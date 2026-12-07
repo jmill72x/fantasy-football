@@ -54,7 +54,11 @@ rm -f "$OUT"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 # The raw stream holds the whole result; it lives only for this run.
-STREAM="$(mktemp -t sffl-injuries)"
+# A full template under $TMPDIR, never `mktemp -t`/`-d` alone: on macOS 27
+# those ignore $TMPDIR and use the per-user temp folder, which the sandbox
+# refuses (2026-12-06 trial). tests/test_sandbox_temp.py checks every ops script.
+TMP_ROOT="${TMPDIR:-/tmp}"
+STREAM="$(mktemp "${TMP_ROOT%/}/sffl-injuries.XXXXXX")"
 trap 'rm -f "$STREAM"' EXIT
 
 # CLAUDE_BIN, when set, is the exact binary to run - not just a directory to
