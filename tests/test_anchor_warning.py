@@ -151,6 +151,65 @@ def test_fit_market_prints_the_warning_too(tmp_path, capsys):
     assert "PROJECTIONS NEAR A CURVE'S TOP ANCHOR" in out
 
 
+def _intel_text(path):
+    import openpyxl
+    ws = openpyxl.load_workbook(path)["Key & Intel"]
+    return " ".join(str(c.value).replace("\n", " ") for row in ws.iter_rows()
+                    for c in row if c.value not in (None, ""))
+
+
+def _capped_paragraph(path):
+    """The text beside the sheet's "Capped" term, or None."""
+    import openpyxl
+    ws = openpyxl.load_workbook(path)["Key & Intel"]
+    for row in ws.iter_rows():
+        for c in row:
+            if c.value == "Capped":
+                return ws.cell(c.row, c.column + 1).value.replace("\n", " ")
+    return None
+
+
+def test_render_puts_the_past_rows_on_the_key_and_intel_sheet(tmp_path, capsys):
+    # Board 8c29282d: the terminal is not what goes to the draft table. The
+    # workbook's sheet names the same PAST rows the terminal printed, and no
+    # NEAR one.
+    curves = _curves_file(tmp_path, 80.0)
+    xlsx = str(tmp_path / "board.xlsx")
+    rc = main(["render", "--source", DS, "--file", MARKET_FIT_FIXTURE,
+               "--year", "2026", "--policy", "starter",
+               "--curves", curves, "--xlsx", xlsx])
+    out = capsys.readouterr().out
+    assert rc == 0
+    terminal_past = [l for l in out.splitlines() if l.rstrip().endswith("PAST")]
+    assert len(terminal_past) == 1 and "Market Fixture One" in terminal_past[0]
+    text = _capped_paragraph(xlsx)
+    assert "Market Fixture One rec yds 88.2/gm (top 80.0)" in text
+    assert "Market Fixture Two" not in text    # NEAR, not named
+    assert "Key & Intel: one page" in out
+
+
+def test_render_with_a_clean_check_says_so_on_the_sheet(tmp_path, capsys):
+    curves = _curves_file(tmp_path, 500.0)
+    xlsx = str(tmp_path / "board.xlsx")
+    rc = main(["render", "--source", DS, "--file", MARKET_FIT_FIXTURE,
+               "--year", "2026", "--policy", "starter",
+               "--curves", curves, "--xlsx", xlsx])
+    capsys.readouterr()
+    assert rc == 0
+    assert _capped_paragraph(xlsx).startswith(
+        "No projection is past a curve's top anchor")
+
+
+def test_render_without_curves_prints_no_anchor_item(tmp_path, capsys):
+    xlsx = str(tmp_path / "board.xlsx")
+    rc = main(["render", "--source", DS, "--file", MARKET_FIT_FIXTURE,
+               "--year", "2026", "--policy", "starter", "--xlsx", xlsx])
+    capsys.readouterr()
+    assert rc == 0
+    assert _capped_paragraph(xlsx) is None
+    assert "top anchor" not in _intel_text(xlsx)
+
+
 # --- the MY$-band table: labelled so it cannot be read as a bias -------------
 
 def test_the_band_table_is_not_headed_as_a_bias(capsys):

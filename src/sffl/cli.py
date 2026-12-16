@@ -999,10 +999,19 @@ def cmd_render(args):
         # from the 2026 profile used to be announced CROSS-SEASON in the
         # terminal and "year-matched to this board" in the workbook - and the
         # workbook is what goes to the draft table.
+        # The top-anchor rows `_value_pool` printed, recomputed off the same
+        # pool and curves (the pool is the one it scored, in place; the
+        # unrostered drop happens only in `_board_rows`), so the sheet names
+        # what the terminal named. Board 8c29282d.
+        anchor_flags = None
+        if args.curves:
+            from sffl.pool import top_anchor_flags
+            anchor_flags = top_anchor_flags(lg, pool, load_curves(args.curves))
         facts = gather_intel(lg, rows, pool=pool, prices=prices, curve=curve,
                              market=market, year=args.year,
                              season_note=(board_note(season_mismatches)
-                                          if season_mismatches else None))
+                                          if season_mismatches else None),
+                             anchor_flags=anchor_flags)
         stats = render_xlsx(lg, rows, args.xlsx, intel=facts)
         print("wrote %s" % args.xlsx)
         # render_xlsx truncates to a hard two-page row budget (derived from

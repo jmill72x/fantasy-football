@@ -240,7 +240,9 @@ within 10% of, or past, the end of a calibration curve (the rule is
 `sffl.pool.top_anchor_flags`). A `PAST` row is understated: the curve pays the anchor's
 value and no more. Read those players' MY$ and EST$ as floors, and treat a skill player
 listed `PAST` as a reason to do step 6. On the 2026 board it lists 15 players, 12 of them
-Team QBs, and 2 Team QBs are past.
+Team QBs, and 2 Team QBs are past. Since 2026-12-16 `render` also prints the `PAST` rows on
+Key & Intel (the `Capped` item under "WHERE THE MODEL IS WEAK": the two furthest past by
+name, the rest counted), so the sheet at the draft table says it too.
 
 **Team QB is the weakest column on the board.** Key & Intel's `Team QB` item quotes the
 market model's own record (`diagnostics.team_qb`, written by `fit-market` since

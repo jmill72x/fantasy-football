@@ -668,3 +668,124 @@ def test_prices_that_say_nothing_about_themselves_leave_the_wording_alone():
                      curve=(2.0, 0.66))
     assert f.market_season_verified is None
     assert "year-matched by construction" in _model_text(f)
+
+
+# --------------------------------------------------------------------------
+# THE TOP-ANCHOR ROWS ON THE PAGE (board 8c29282d).
+#
+# `cli._warn_top_anchors` printed them to the terminal only, and the terminal
+# is not what goes to the draft table. A PAST row's MY$ and EST$ are
+# understated (the curve pays the anchor and no more), so the page names them.
+# Every name here is invented.
+# --------------------------------------------------------------------------
+
+from sffl.pool import AnchorFlag  # noqa: E402
+
+
+def _flag(name, stat, mean, anchor, past, pos="RB", team="CIN"):
+    return AnchorFlag(name, team, pos, stat, mean, anchor, past)
+
+
+def _weak_items(f):
+    return dict(dict(intel.sections(f))["WHERE THE MODEL IS WEAK"])
+
+
+def test_a_run_without_curves_has_no_anchor_item():
+    # No --curves, no clamp, nothing to check: the page says nothing rather
+    # than claiming a check that never ran.
+    f = intel.gather(LG, rows(), history=load_bid_history())
+    assert f.anchor_past is None
+    assert "Capped" not in _weak_items(f)
+
+
+def test_past_rows_are_named_with_their_stat_mean_and_anchor():
+    flags = [
+        _flag("Invented Back", "rush_yds", 104.2, 93.8, True),
+        _flag("Invented Back", "rec_yds", 40.0, 42.0, False),
+        _flag("Zed", "pass_yds", 289.0, 278.5, True, pos="TQB", team="ZED"),
+        _flag("Near Only", "rec_ct", 7.0, 7.5, False, pos="WR"),
+    ]
+    f = intel.gather(LG, rows(), history=load_bid_history(),
+                     anchor_flags=flags)
+    # Highest share first, as the terminal sorts them: 104.2/93.8 = 1.111
+    # beats 289.0/278.5 = 1.038.
+    assert [p[0] for p in f.anchor_past] == ["Invented Back", "Zed"]
+    text = _weak_items(f)["Capped"]
+    assert "Invented Back rush yds 104.2/gm (top 93.8)" in text
+    assert "Zed pass yds 289.0/gm (top 278.5)" in text
+    assert text.index("Invented Back") < text.index("Zed")
+    assert "MY$ and EST$" in text
+    # NEAR rows are not named; they are not understated yet.
+    assert "Near Only" not in text
+    assert "rec yds" not in text
+
+
+def test_a_descending_stat_reads_as_fewer_allowed():
+    flags = [_flag("Invented D", "def_pa", 16.0, 18.2, True, pos="DST")]
+    f = intel.gather(LG, rows(), history=load_bid_history(),
+                     anchor_flags=flags)
+    assert "Invented D pts allowed 16.0/gm (top 18.2)" in _weak_items(f)["Capped"]
+
+
+def test_every_checked_stat_has_a_label():
+    from sffl.pool import _ALWAYS_BANDED
+    for stat in _ALWAYS_BANDED + ("def_pa", "def_ya"):
+        assert stat in intel.ANCHOR_STAT_LABELS
+
+
+def test_more_past_rows_than_the_page_names_are_counted_not_dropped():
+    flags = [_flag("Back %d" % i, "rush_yds", 100.0 + i, 93.8, True)
+             for i in range(5)]
+    f = intel.gather(LG, rows(), history=load_bid_history(),
+                     anchor_flags=flags)
+    text = _weak_items(f)["Capped"]
+    named = [n for n in ("Back %d" % i for i in range(5)) if n in text]
+    assert named == ["Back 3", "Back 4"]       # the two furthest past
+    assert len(named) == intel.ANCHOR_NAMED
+    assert "and 3 more" in text
+
+
+def test_a_clean_check_says_it_checked_and_counts_the_near_ones():
+    flags = [_flag("Near One", "rec_ct", 7.0, 7.5, False, pos="WR"),
+             _flag("Near One", "rec_yds", 80.0, 85.0, False, pos="WR"),
+             _flag("Near Two", "rush_yds", 90.0, 93.8, False)]
+    f = intel.gather(LG, rows(), history=load_bid_history(),
+                     anchor_flags=flags)
+    assert f.anchor_past == ()
+    text = _weak_items(f)["Capped"]
+    assert "No projection is past" in text
+    assert "2 players" in text            # players, not player-stat lines
+    assert "Near One" not in text
+
+    clean = intel.gather(LG, rows(), history=load_bid_history(),
+                         anchor_flags=[])
+    text = _weak_items(clean)["Capped"]
+    assert "No projection is past" in text and "within" not in text
+
+
+def test_the_anchor_item_is_paid_for_in_its_own_column():
+    # The right-hand column had one row to spare on the 2026 fit board (44 of
+    # 45). The new item is bounded at three lines even in its worst case (two
+    # 24-character names on the widest labels, five-digit figures, a "more"
+    # count), and Curves and DST sacks were shortened to pay for it: the three
+    # together may not take more lines than Curves and DST sacks took alone
+    # before (5 + 3).
+    from sffl.render.xlsx import (INTEL_BODY_PT, INTEL_TEXT_WIDTH,
+                                  _chars_per_line, _wrap)
+    chars = _chars_per_line(INTEL_TEXT_WIDTH, INTEL_BODY_PT)
+    # Names past 24 characters are cut to 24, as the terminal cuts them; a
+    # real one has a space in it, so it can break there.
+    worst = [_flag("Wwwwwwwwwww Wwwwwwwwwwwwwwww", "def_ya", 199.9, 299.9,
+                   True, pos="DST"),
+             _flag("Xxxxxxxxxxx Xxxxxxxxxxxxxxxx", "pass_cmp", 999.9, 888.8,
+                   True, pos="TQB")] + [
+             _flag("Y%d" % i, "rush_yds", 100.0, 99.0, True)
+             for i in range(120)]
+    f = intel.gather(LG, rows(), history=load_bid_history(),
+                     anchor_flags=worst)
+    items = _weak_items(f)
+    capped = len(_wrap(items["Capped"], chars))
+    assert capped <= 3, _wrap(items["Capped"], chars)
+    total = (capped + len(_wrap(items["Curves"], chars))
+             + len(_wrap(items["DST sacks"], chars)))
+    assert total <= 8, total

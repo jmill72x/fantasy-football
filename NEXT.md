@@ -25,7 +25,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1469` passed
+- full_suite: `1479` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -306,6 +306,38 @@ a live CBS session (Jeff's OK for the browser): for a sample of players (the nin
 and some of each position, the 3 kicker rows above among them), compare each week's
 played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design spec's
 "Method, proven" fetch).
+
+## ANCHOR ROWS ON KEY & INTEL 2026-12-16: staged on `john/anchor-sheet-1216` (board 8c29282d)
+
+Worktree `~/Projects/.worktrees/ff-anchor-sheet`, off `f6ee4ea`. The top-anchor `PAST`
+rows (below) printed only in the terminal; the sheet that goes to the draft table now
+says them too.
+
+- **The item:** `Capped`, in the right-hand column's "WHERE THE MODEL IS WEAK", after
+  `Curves` (`sffl.render.intel._anchor_text`). With `PAST` rows it names the two furthest
+  past (`ANCHOR_NAMED`), as `name stat mean/gm (top anchor)`, and counts the rest; NEAR
+  rows are not named (not understated yet). A check that found nothing past says so, with
+  the count of NEAR players. No `--curves`, no item (no clamp to check). `cmd_render`
+  recomputes `top_anchor_flags` on the same pool and curves `_value_pool` scored, so the
+  sheet names what the terminal printed. On the 2026 board: LAR pass yds 104%, CIN
+  completions 101%.
+- **Paid for, not squeezed:** `Curves` (5 lines to 3) and `DST sacks` (3 to 2) say the
+  same facts in fewer words. `Capped` is 2 lines on 2026 and at most 3 in its worst case
+  (two 24-character names, widest labels, a "more" count; tested), so the three together
+  never take more than the 8 lines `Curves` and `DST sacks` took before.
+- **Measured** by rendering the real 2026 extract on the base and on the branch into a
+  scratch folder and reading each column's last row out of the workbook (merged ranges
+  included): right column 44 to 43 on the 2026 `--prices` board, 42 to 41 on the 2026
+  `--market` board, 43 to 42 on the `--year 2027` rehearsal. The page (the taller column)
+  is 43, 42 and 44 of 45, against 44, 42 and 44 before; the left column is untouched. The
+  Board sheet's XML is byte-identical in all three.
+- **Tests:** 10 new: 7 in `tests/test_render_intel.py` (no curves no item, PAST named in
+  share order with NEAR left out, a descending stat, every checked stat labelled, the
+  count past two, the clean check, the worst-case line budget), 3 in
+  `tests/test_anchor_warning.py` (`render` puts the terminal's PAST row on the sheet, a
+  clean check, no curves). Red check against `f6ee4ea`: 9 fail (the no-curves guard
+  passes there by design). Full suite 1479 passed.
+- **Not changed:** the rule, the terminal warning, any dollar, the PDF board.
 
 ## SILENT-WRONG-BOARD HOLES 2026-12-16: in `main` as `2fdb38d` (board 34d638b3)
 

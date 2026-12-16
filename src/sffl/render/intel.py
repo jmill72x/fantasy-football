@@ -110,6 +110,24 @@ CALIBRATION_PLAYER_WEEKS_INTERPOLATED = 777
 # invented.
 SAMPLE_RANKS = (1, 3, 6, 9)
 
+# The top-anchor item (board 8c29282d). How many PAST rows it names, furthest
+# past first; the rest are counted. Two keeps the item at three lines in its
+# worst case, and the right-hand column has no more to give (see
+# `_anchor_text`). The terminal lists them all.
+ANCHOR_NAMED = 2
+
+# What each checked stat is called on the page. Every stat
+# `sffl.pool.top_anchor_flags` can flag has one (tested).
+ANCHOR_STAT_LABELS = {
+    "pass_yds": "pass yds",
+    "pass_cmp": "completions",
+    "rush_yds": "rush yds",
+    "rec_yds": "rec yds",
+    "rec_ct": "catches",
+    "def_pa": "pts allowed",
+    "def_ya": "yds allowed",
+}
+
 
 @dataclass
 class IntelFacts(object):
@@ -209,6 +227,15 @@ class IntelFacts(object):
     # (rank, lowest bid that bought it, highest bid that bought it)
     rank_bids: List[Tuple[int, int, int]] = field(default_factory=list)
     floor_ranks: Tuple[int, ...] = ()
+
+    # From the top-anchor check (`sffl.pool.top_anchor_flags`), the same
+    # flags `cli._warn_top_anchors` printed. None: this run scored no
+    # calibration curves, so there was no clamp to check. Otherwise every
+    # PAST (player, stat) as (name, stat, mean, anchor), furthest past first;
+    # () is a check that found none.
+    anchor_past = None  # type: Optional[Tuple[Tuple[str, str, float, float], ...]]
+    # Players with a NEAR flag and no PAST one.
+    anchor_near: int = 0
 
 
 def _top_cluster(rows):
@@ -440,7 +467,8 @@ def _history_facts(facts, history):
 
 
 def gather(lg, rows, pool=None, prices=None, curve=None, market=None,
-           history=None, bids_path=DEFAULT_BIDS, year=None, season_note=None):
+           history=None, bids_path=DEFAULT_BIDS, year=None, season_note=None,
+           anchor_flags=None):
     """Everything the intel sheet may state about THIS render.
 
     `pool` and `prices` come from the valuation run (`sffl.cli._value_pool`);
@@ -465,6 +493,10 @@ def gather(lg, rows, pool=None, prices=None, curve=None, market=None,
     `season_note` is the stale-season sentence the run printed
     (`sffl.season.board_note`), or None; the sheet shows it ahead of its
     subtitle.
+
+    `anchor_flags` is `sffl.pool.top_anchor_flags`'s list for this run's
+    pool and curves (the rows the terminal printed), or None when the run
+    scored no curves.
     """
     board_season = lg.season if year is None else int(year)
     facts = IntelFacts(total_capital=lg.total_capital(),
@@ -531,7 +563,20 @@ def gather(lg, rows, pool=None, prices=None, curve=None, market=None,
     if history:
         _history_facts(facts, history)
 
+    if anchor_flags is not None:
+        _anchor_facts(facts, anchor_flags)
+
     return facts
+
+
+def _anchor_facts(facts, flags):
+    """The PAST rows and the NEAR count, off the terminal's own flags."""
+    past = sorted((f for f in flags if f.past),
+                  key=lambda f: (-f.share, f.name, f.stat))
+    facts.anchor_past = tuple((f.name, f.stat, f.mean, f.anchor) for f in past)
+    past_players = set((f.name, f.team, f.pos) for f in flags if f.past)
+    facts.anchor_near = len(set((f.name, f.team, f.pos) for f in flags
+                                if not f.past) - past_players)
 
 
 # --------------------------------------------------------------------------
@@ -788,22 +833,54 @@ def _model_weakness(f):
                  "errors run.")
     items.append(("Team QB", lead + shape))
 
+    # Curves and DST sacks were shortened (5 and 3 lines to 3 and 2) to pay
+    # for "Capped" below: the right-hand column had one row to spare on the
+    # 2026 fit board. Same facts, fewer words.
     items.append(("Curves",
-                  "The scoring calibration is built two ways. Completions, "
-                  "yards and receptions use a monotone fit over %d players "
-                  "(%d player-weeks); defense points/yards-allowed use a "
-                  "straight-line fit over the original %d players (%d "
-                  "player-weeks) and never reach DST's flat dollar value "
-                  "anyway."
+                  "Completions, yards and receptions: a monotone fit over %d "
+                  "players (%d player-weeks). Defense allowed: a straight "
+                  "line over %d (%d), which never reaches DST's flat dollars."
                   % (CALIBRATION_PLAYERS_ISOTONIC, CALIBRATION_PLAYER_WEEKS_ISOTONIC,
                      CALIBRATION_PLAYERS_INTERPOLATED, CALIBRATION_PLAYER_WEEKS_INTERPOLATED)))
 
+    anchor = _anchor_text(f)
+    if anchor:
+        items.append(("Capped", anchor))
+
     items.append(("DST sacks",
-                  "Defense sack scoring is structurally zeroed in the season "
-                  "model - a documented limitation, not a surprise. It does "
-                  "not reach DST dollars, which are flat %s by policy."
+                  "Sack scoring is zeroed in the season model, a documented "
+                  "limit. It cannot reach DST dollars, flat %s by policy."
                   % _money(f.flat_price if f.flat_price is not None else 1)))
     return ("WHERE THE MODEL IS WEAK", items)
+
+
+def _anchor_text(f):
+    """The top-anchor check's PAST rows, or that it found none.
+
+    None when the run scored no curves: there is no clamp, so nothing to say.
+    Past a curve's top anchor `expected_points` pays the anchor's value and
+    no more, so a PAST row's MY$ and EST$ are understated (the rule is
+    `sffl.pool.top_anchor_flags`). Bounded at three lines of the sheet in its
+    worst case: names cut to 24 characters, as the terminal cuts them, and
+    no more than ANCHOR_NAMED of them.
+    """
+    if f.anchor_past is None:
+        return None
+    if not f.anchor_past:
+        text = "No projection is past a curve's top anchor"
+        if f.anchor_near:
+            text += ("; %d players are within 10%% of one, so a stronger "
+                     "projection would be capped there" % f.anchor_near)
+        return text + "."
+    named = ["%s %s %.1f/gm (top %.1f)"
+             % (name[:24], ANCHOR_STAT_LABELS.get(stat, stat), mean, anchor)
+             for name, stat, mean, anchor in f.anchor_past[:ANCHOR_NAMED]]
+    text = ("Past the curve's top, so MY$ and EST$ run low: "
+            + "; ".join(named))
+    rest = len(f.anchor_past) - ANCHOR_NAMED
+    if rest > 0:
+        text += "; and %d more" % rest
+    return text + "."
 
 
 def _the_silent_pick(f):
