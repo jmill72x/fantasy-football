@@ -67,9 +67,71 @@ def test_header_row_carries_the_agreed_columns(tmp_path):
     path = str(tmp_path / "board.xlsx")
     render_xlsx(LG, board(), path)
     ws = openpyxl.load_workbook(path).active
-    headers = [ws.cell(2, c).value for c in range(1, 9)]
+    headers = [ws.cell(2, c).value for c in range(1, 10)]
     assert headers == ["Rank", "Name", "Team/Bye", "Pos", "Tier",
-                       "AVG", "MY$", "EST$"]
+                       "AVG", "MY$", "EST$", "BID"]
+
+
+def test_bid_is_the_guide_for_every_row_in_every_group(tmp_path):
+    # Whatever block a row is written in, BID is sffl.bidguide's pick
+    # from the MY$ and EST$ printed beside it.
+    from sffl.bidguide import bid
+    from sffl.render.xlsx import GROUP_GAP
+
+    rows = [row(1, "Top", "RB", 41.6, est=33.2),      # round one: MY$
+            row(2, "Mid", "WR", 18.0, est=14.4),      # EST$
+            row(3, "Cheap", "TE", 2.2, est=3.1),      # MY$ at the cheap end
+            row(4, "Nocurve", "RB", 12.0, est=None)]  # no EST$: MY$
+    rows += [row(i, "Fill %d" % i, "WR", 1.0, est=1.0) for i in range(5, 40)]
+    path = str(tmp_path / "board.xlsx")
+    render_xlsx(LG, rows, path)
+    ws = openpyxl.load_workbook(path).active
+    seen = {}
+    for col0 in (1, 1 + GROUP_GAP, 1 + 2 * GROUP_GAP):
+        for r in range(1, ws.max_row + 1):
+            name = ws.cell(r, col0 + 1).value
+            if name in ("Top", "Mid", "Cheap", "Nocurve"):
+                seen.setdefault(name, []).append(ws.cell(r, col0 + 8).value)
+    assert set(seen) == {"Top", "Mid", "Cheap", "Nocurve"}
+    expect = {"Top": 42, "Mid": 14, "Cheap": 2, "Nocurve": 12}
+    for name, values in seen.items():
+        assert values == [expect[name]] * len(values), name
+    for r in rows[:4]:
+        assert bid(r.my_dollars, r.est_price).value == expect[r.name]
+
+
+def test_the_board_ends_clear_of_the_printers_unprintable_strip(tmp_path):
+    # Measured from the rendered FILE, not from the constants: the widths
+    # the workbook carries, through the same pixel arithmetic the Key &
+    # Intel sheet is held to, must end a quarter inch inside the paper.
+    from sffl.render.xlsx import (GROUP_GAP, MARGIN_LEFT_IN, N_COLS,
+                                  PAGE_WIDTH_IN, PRINTER_EDGE_IN, SCALE_PCT,
+                                  _board_width_px, _column_px)
+
+    path = str(tmp_path / "board.xlsx")
+    render_xlsx(LG, big_board(), path)
+    ws = openpyxl.load_workbook(path).active
+    last_col = 1 + 2 * GROUP_GAP + N_COLS - 1
+    px = sum(_column_px(ws.column_dimensions[get_column_letter(c)].width)
+             for c in range(1, last_col + 1))
+    assert px == _board_width_px()
+    edge = MARGIN_LEFT_IN + px * (SCALE_PCT / 100.0) / 96.0
+    assert edge <= PAGE_WIDTH_IN - PRINTER_EDGE_IN
+    assert ws.page_margins.left == MARGIN_LEFT_IN
+
+
+def test_a_wider_board_is_refused_before_anything_is_written(tmp_path,
+                                                            monkeypatch):
+    # BID at a numeric column's width is the layout this guard exists for:
+    # it ends 0.06in from the paper.
+    from sffl.render import xlsx
+
+    monkeypatch.setitem(xlsx.WIDTHS, "bid", xlsx.WIDTHS["numeric"])
+    monkeypatch.setitem(xlsx.WIDTHS, "tier", 3.8)
+    path = tmp_path / "board.xlsx"
+    with pytest.raises(ValueError, match="unprintable strip"):
+        render_xlsx(LG, board(), str(path))
+    assert not path.exists()
 
 
 def test_team_and_bye_are_one_cell(tmp_path):
@@ -512,7 +574,7 @@ def test_every_cell_in_the_used_rectangle_carries_the_ruled_border(tmp_path):
     last_col = 1 + 2 * GROUP_GAP + N_COLS - 1
     last_row = max(_populated_rows(ws, c)[-1]
                    for c in (1, 1 + GROUP_GAP, 1 + 2 * GROUP_GAP))
-    assert last_row > 1 and last_col == 26
+    assert last_row > 1 and last_col == 29
 
     styles = disk_styles(path)
     missing = []
@@ -941,8 +1003,8 @@ def test_no_title_is_wider_than_the_group_it_sits_in(tmp_path):
     # above, deliberately: TITLE_MAX_CHAR_WIDTH_UNITS assumes every glyph is
     # a full 8pt em, which no Calibri character reaches, so passing here
     # needs no font installed and cannot happen by accident.
-    from sffl.render.xlsx import (GROUP_GAP, GROUP_WIDTH, POSITION_BLOCKS,
-                                  WIDTHS, _title_width_units)
+    from sffl.render.xlsx import (GROUP_GAP, GROUP_WIDTH, N_COLS,
+                                  POSITION_BLOCKS, WIDTHS, _title_width_units)
 
     # GROUP_WIDTH must be the widths this module actually applies, not a
     # number typed beside them.
@@ -952,7 +1014,7 @@ def test_no_title_is_wider_than_the_group_it_sits_in(tmp_path):
     from openpyxl.utils import get_column_letter
     for col0 in (1, 1 + GROUP_GAP, 1 + 2 * GROUP_GAP):
         applied = sum(ws.column_dimensions[get_column_letter(c)].width
-                      for c in range(col0, col0 + 8))
+                      for c in range(col0, col0 + N_COLS))
         assert abs(applied - GROUP_WIDTH) < 1e-9, (
             "group at column %d is %.2f units wide, GROUP_WIDTH says %.2f"
             % (col0, applied, GROUP_WIDTH))

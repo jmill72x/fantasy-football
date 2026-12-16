@@ -54,6 +54,16 @@ def test_it_scores_every_joined_price(tmp_path, capsys):
     assert "NOT OUT OF SAMPLE" not in out
 
 
+def test_it_scores_the_bid_guide_on_the_same_rows(tmp_path, capsys):
+    assert main(_argv(_model(tmp_path))) == 0
+    out = capsys.readouterr().out
+    assert "bid guide (BID" in out
+    m = re.search(r"rows by rule: MY\$ round one (\d+), EST\$ (\d+), "
+                  r"MY\$ cheap (\d+)", out)
+    assert m and sum(int(g) for g in m.groups()) == 8
+    assert re.search(r"^\s+all\s+8 \|", out, re.M)
+
+
 def test_the_numbers_are_the_board_value_market_prints(tmp_path, capsys):
     # Same valuation path as `value --market`: score the CSV that command
     # writes by hand and the command's table must agree.

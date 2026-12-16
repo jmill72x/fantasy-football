@@ -41,6 +41,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from sffl import bidguide
 from sffl.identity import normalize_name
 from sffl.render.rows import overall_board
 from sffl.silent import (DEFAULT_BIDS, bids_for_rank, load_bid_history,
@@ -541,6 +542,18 @@ def _market_model_text(f):
             % (coeffs, f.market_season, obs, fitted))
 
 
+def _bid_text():
+    """The BID column's rule and ranges, from sffl.bidguide's own constants.
+
+    The one passage on this page NOT measured by the run that printed it:
+    the rule and the widths were measured once, on the 2026 auction, and it
+    says so."""
+    return ("Bid from MY$ in round one (MY$ $%d+), EST$ for $%d-%d, MY$ "
+            "below. Range: %s (2026's misses, rounded up; not this run's)."
+            % (bidguide.ROUND_ONE, bidguide.EST_FROM, bidguide.ROUND_ONE - 1,
+               "; ".join(bidguide.key_lines())))
+
+
 def _dollar_columns(f):
     items = [
         ("MY$", "What a player is worth against replacement, in this "
@@ -576,17 +589,18 @@ def _dollar_columns(f):
 
     items.append(("Model", _market_model_text(f)))
 
+    # One line, to make room for BID on a page that has no rows to spare.
     items.append(
-        ("Gap", "The gap between the two columns is the edge: MY$ well above "
-                "EST$ is a player worth more than he should cost."))
+        ("Gap", "The edge: MY$ well above EST$ is worth more than he costs."))
+
+    items.append(("BID", _bid_text()))
 
     floor = ("EST$ is a FLOOR at the very top, not a point estimate. The fit "
              "is concave, so it compresses the top of the board")
     if f.top_est_price is not None and f.record_price is not None:
         floor += (": the highest EST$ here is %s against a %s record price in "
-                  "this league. The most expensive player runs above his "
-                  "estimate." % (_money(round(f.top_est_price)),
-                                 _money(f.record_price)))
+                  "this league." % (_money(round(f.top_est_price)),
+                                    _money(f.record_price)))
     elif f.top_est_price is not None:
         floor += (": the highest EST$ here is %s, and the top of this league's "
                   "market has run above the estimate every year it has been "
@@ -594,7 +608,7 @@ def _dollar_columns(f):
     else:
         floor += ", and the single most expensive player runs above his estimate."
     items.append(("Floor", floor))
-    return ("THE TWO DOLLAR COLUMNS", items)
+    return ("THE DOLLAR COLUMNS", items)
 
 
 def _other_columns(f):

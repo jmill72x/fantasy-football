@@ -182,7 +182,7 @@ def test_every_section_has_a_heading_and_at_least_one_item():
     f = intel.gather(LG, rows(), history=load_bid_history())
     got = [heading for heading, _items in intel.sections(f)]
     assert got == [
-        "THE TWO DOLLAR COLUMNS",
+        "THE DOLLAR COLUMNS",
         "THE OTHER COLUMNS",
         "WHAT THIS ROOM DOES - FROM ITS OWN PRICES",
         "WHERE THE MODEL IS WEAK",
@@ -192,6 +192,22 @@ def test_every_section_has_a_heading_and_at_least_one_item():
         assert items, "%s carries no items" % heading
         for term, text in items:
             assert term and text.strip()
+
+
+def test_the_bid_item_states_the_rule_and_every_range_from_the_guide():
+    # The numbers come from sffl.bidguide, never typed into this page, and
+    # the item says they were measured on 2026, not by this run (the page's
+    # subtitle says everything else was).
+    from sffl import bidguide
+
+    f = intel.gather(LG, rows(), history=load_bid_history())
+    items = dict(intel.sections(f)[0][1])
+    text = items["BID"]
+    assert "MY$ $%d+" % bidguide.ROUND_ONE in text
+    assert "EST$ for $%d-%d" % (bidguide.EST_FROM, bidguide.ROUND_ONE - 1) in text
+    for line in bidguide.key_lines():
+        assert line in text
+    assert "2026" in text and "not this run" in text
 
 
 def test_gather_never_raises_on_a_pool_that_was_never_valued():

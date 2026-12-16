@@ -22,7 +22,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1430` passed
+- full_suite: `1453` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -40,15 +40,15 @@ commands.
 - **Banked:** on 2026-12-15 the archive held the results pages for every week from 1 to
   14 (4 pages a week). Weeks 1 to 5 have one backfill copy from 10-19, weeks 8 and 14
   have one copy, and the rest have two.
-- **The clamp gap, fixed on `john/wk18-friday` (board bc8b3b96, staged 2026-12-16):**
+- **The clamp gap, fixed in `main` as `d3a0e0d` (board bc8b3b96, 2026-12-16):**
   `ops/run_alert.sh` clamps the week at 18 and Friday collects the week minus 1, so
   Friday 2027-01-15 (computed week 19) took week 17 again. The week computation now
   also prints the week before the clamp, and once that passes 18 Friday takes week 18.
   `test_the_weeks_around_the_end_of_the_season` runs the script's real arithmetic for
   computed weeks 17 to 20 (and 1 and below) in all three modes; on main's script only
   the two Friday cases past 18 fail. Week 18's first copy still comes on Tuesday
-  2027-01-12; its corrected copy comes on Friday 2027-01-15 if the branch is merged by
-  then, else from the Tuesday 2027-01-19 run or sweep 2.
+  2027-01-12; its corrected copy comes on Friday 2027-01-15 (check the archive for a wk18
+  results unit dated 01-15), and again from the Tuesday 2027-01-19 run and sweep 2.
 - **STRIPES ends with week 17** (Tuesday 2027-01-05). The week 18 runs matter only for
   the data.
 - **Sweep 1, Wednesday 2027-01-13:** `collect --backfill-weeks 1-18`. Check that all 18
@@ -60,9 +60,53 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## GAME LOGS AND THE RB/FLEX TEST (2026-12-16): staged on `john/gamelogs-1216` (board 34d638b3, part 1)
+## BID GUIDE 2026-12-16: staged on `john/bid-guide-1216` (board 34d638b3)
 
-Worktree `~/Projects/.worktrees/ff-gamelogs-1216`, off `d3a0e0d`. Provisional: run on
+Item 3 of the 12-15 off-season plan: the board says which dollar column to bid from.
+Worktree `~/Projects/.worktrees/ff-bid-guide`, off `2fdb38d`. The rule and the ranges were
+written before the 2026 board was measured:
+`docs/superpowers/specs/2026-12-16-bid-guide.md`.
+
+- **The rule** (`sffl.bidguide.bid`, on MY$ and EST$ as printed): MY$ when MY$ is $26 or
+  more (round one); else EST$ when EST$ is $4 or more; else MY$, never under $1. This is
+  the holdout result's "MY$ for round one, EST$ for $4-25, MY$ at $1-3", read off the
+  board's own numbers, since the price paid isn't known at the table.
+- **The ranges, widened early:** half-width by BID's band, each the 2026 miss of the column
+  BID uses there, rounded up: $26+ +/-$10 (MY$ mae $9.78), $10-25 +/-$8 (the early-pick
+  miss, EST$ $7.23 on picks 2-3, not the band's $5.50), $4-9 +/-$4, $1-3 +/-$2, never
+  under $1. Baseline for comparison: +/-$4 on every row (overall EST$ miss $3.94).
+- **The sheet:** a `BID` column after EST$ in all three column groups (nine columns a
+  group). Paid for by Tier 3.8 -> 2.8 units (Rank's width) and BID at 2.6. Measured from
+  scratch renders of the 2026 board with the module's pixel arithmetic: the board ends
+  0.36in inside the paper's right edge, against 0.84in before; `render` now refuses any
+  layout that ends within 0.25in (`_check_board_width`, `PRINTER_EDGE_IN`). Row geometry is
+  unchanged (same 126 rows, same blocks). Key & Intel gets a 3-line `BID` item (heading now
+  "THE DOLLAR COLUMNS"); `Gap` went to one line and `Floor` lost its last sentence to make
+  room. On the 2026 board Key & Intel uses 42 of 45 rows; the fullest test case (prices
+  with no season column) uses 45 of 45 (44 on `2fdb38d`).
+- **Not on the iPad PDF**, whose rows have no free width. Not in `value --out`'s CSV.
+- **`score-auction`** now prints a bid-guide block under the holdout tables: rows by rule,
+  BID's mae/rmse/bias, and the share of prices inside BID's range and inside +/-$4, by
+  price paid. The 2027 prices are BID's first out-of-sample test (runbook step 12.1).
+- **On the 2026 holdout board (in-sample, aggregate):** `score-auction` with the 08-27 model
+  on `fb387f6`'s curves reproduced the holdout tables to the cent, then: 15 priced rows
+  take MY$ as round one, 55 EST$, 86 MY$ cheap. BID mae $4.26, rmse $6.78, bias +$0.40,
+  **worse than EST$ alone ($3.94 / $5.65)**; the gain is at the top, where BID's bias on
+  the 16 round-one prices is -$0.62 against EST$'s -$8.74. BID misses more than EST$ in
+  $10-25 ($7.07 against $5.50) and $4-9 ($4.60 against $3.62), where reading the band
+  off the board puts some rows in the wrong one. Prices inside the range: 67% widened
+  against 65% at +/-$4 overall; $26+ 44% against 19%, $10-25 61% against 32%, $4-9 38%
+  against 60%, $1-3 92% both.
+- **Read it as:** BID's range, not BID as a point. Re-deciding the rule on these numbers
+  would tune it in-sample; the 2027 prices decide.
+- **Tests:** 23 new: `tests/test_bidguide.py` (18), three in `test_render_xlsx.py` (BID in
+  every group, the width measured from the rendered file, a too-wide layout refused before
+  writing), one in `test_render_intel.py`, one in `test_cli_score_auction.py`. Red check
+  against `2fdb38d`: 8 fail plus the new module's 18. Full suite 1453 passed.
+
+## GAME LOGS AND THE RB/FLEX TEST (2026-12-16): in `main` as `220b1e2` (board 34d638b3, part 1)
+
+Built in `~/Projects/.worktrees/ff-gamelogs-1216`, off `d3a0e0d`. Provisional: run on
 weeks 1 to 14. The players' names and points are CBS data and are not in this repo; the
 full output is in John's private notes (`~/.local/state/jarvis/reports/
 fantasy-rbflex-2026-12-16.txt`).
@@ -114,9 +158,9 @@ and some of each position, the 3 kicker rows above among them), compare each wee
 played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design spec's
 "Method, proven" fetch).
 
-## SILENT-WRONG-BOARD HOLES 2026-12-16: staged on `john/anchor-warn-1216` (board 34d638b3)
+## SILENT-WRONG-BOARD HOLES 2026-12-16: in `main` as `2fdb38d` (board 34d638b3)
 
-Item 4 of the 12-15 off-season plan. Worktree `~/Projects/.worktrees/ff-anchor-warn`, off
+Item 4 of the 12-15 off-season plan. Built in `~/Projects/.worktrees/ff-anchor-warn`, off
 `d3a0e0d`. Closes two of the three holes in "AUCTION-PATH AUDIT (2026-08-28)" below.
 
 - **Top-anchor warning.** `sffl.pool.top_anchor_flags` (the rule is in its docstring,

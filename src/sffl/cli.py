@@ -1316,6 +1316,12 @@ def cmd_score_auction(args):
     print("  K/DST are included at their flat price, as in the 2026 table\n")
     for line in holdout.format_report(holdout.score(rows)):
         print(line)
+    # The board's BID column, scored the same way. In-sample when the
+    # prices are the 2026 ones its widths were measured on (the spec says so).
+    from sffl import bidguide
+    print("")
+    for line in bidguide.format_score(bidguide.score(rows)):
+        print(line)
     return 0
 
 

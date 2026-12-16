@@ -95,7 +95,8 @@ PYTHONPATH=src ./.venv/bin/python -m sffl.cli render \
 ```
 
 Scores a vendor's projections under the league's own rules, values every player in
-dollars (MY$, what he's worth to you, beside EST$, what this room will pay), and writes
+dollars (MY$, what he's worth to you, beside EST$, what this room will pay, and BID, which
+of the two to bid from), and writes
 the printed workbook and the PDF board. `sffl --help` lists the other commands. Each
 season's full procedure is in `docs/operations/preseason-runbook.md`; the in-season jobs
 are in `docs/operations/in-season-alerting.md`.

@@ -219,7 +219,14 @@ for `value`, drop `--byes` (`value` doesn't take it) and swap the two output fla
 2026 extract standing in for a 2027 file: it runs and prints that note.
 
 How to read it (NEXT.md, the 2026 holdout result): **MY$ for round-one targets, EST$ for
-the $4 to $25 range, MY$ again at $1 to $3.** EST$ is a floor at the very top.
+the $4 to $25 range, MY$ again at $1 to $3.** EST$ is a floor at the very top. Since
+2026-12-16 the printed sheet does this for you: its `BID` column is that rule, row by row
+(`sffl.bidguide`; MY$ when MY$ is $26 or more, else EST$ when it is $4 or more, else MY$),
+and Key & Intel prints the range around it: round one +/-$10, $10-25 +/-$8, $4-9 +/-$4,
+below +/-$2, each the 2026 miss rounded up. The rule and the widths are
+`docs/superpowers/specs/2026-12-16-bid-guide.md`. In-sample on 2026, BID misses by more
+than EST$ alone ($4.26 against $3.94) but without EST$'s round-one floor: read BID's range,
+not BID as a point (NEXT.md, "BID GUIDE").
 
 Every `--curves` run also prints a **top-anchor check** (since 2026-12-16). A
 `PROJECTIONS NEAR A CURVE'S TOP ANCHOR` block lists each player whose per-game mean is
@@ -237,7 +244,12 @@ sealed-bid tradeoff table from `data/league/silent-auction-bids.csv`.
 ### 9. Print and hand off
 
 - Open the Excel and confirm it really prints on two sheets plus `Key & Intel`. This has
-  never been verified by a print (`soffice` isn't installed).
+  never been verified by a print (`soffice` isn't installed). Since 2026-12-16 each column
+  group has a ninth column, `BID`, and `Tier` is narrower (2.8 units, Rank's width). By
+  the module's pixel arithmetic the board ends 0.36in inside the paper's right edge (it was
+  0.84in), and `render` refuses any layout that ends within 0.25in. On the print, check
+  that group 3's `BID` column is whole, and that the `Tier` and `BID` headers aren't
+  clipped.
 - Re-check the news on the top of the board before printing.
 - Copy `output/sffl-2027.xlsx` and `.pdf` to iCloud `Fantasy Football/` for printing and
   for a surrogate, if one drafts.
@@ -278,7 +290,10 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
    board exactly as `value --market` does, joins every price (K/DST included at their
    flat price), and prints EST$ and MY$ mae, rmse and bias, overall and by price paid
    ($26+, $10-25, $4-9, $1-3). Error is model minus paid, so a negative bias means the
-   room paid more. Fix every `UNMATCHED` name (step 11) and rerun until it says 156 of
+   room paid more. Under those tables it scores the printed `BID` column the same way,
+   with the share of prices inside BID's range and inside a flat +/-$4: the 2027 prices
+   are BID's first out-of-sample test, so record that block too. Fix every `UNMATCHED`
+   name (step 11) and rerun until it says 156 of
    156. It prints `CROSS-SEASON` (expected) and refuses prices or projections from another
    season; `NOT OUT OF SAMPLE` means the wrong model was passed. Record both tables in
    NEXT.md beside the 2026 result. Checked 2026-11-21: with the 2026 holdout's model it

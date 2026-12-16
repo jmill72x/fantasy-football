@@ -17,7 +17,9 @@ licensed content): one sheet, landscape letter, 97% scale, gridlines off,
 Calibri 8pt throughout with bold headers, three column groups separated by
 narrow spacer columns. The 2022 sheet carried six columns per group (Rank,
 Name, Team/Bye, Pos, Tier, AVG PTS); this league adds a second dollar column
-(MY$ alongside EST$), so every group is eight columns wide.
+(MY$ alongside EST$) and, since 2026-12-16, BID - which of the two to bid
+from (`sffl.bidguide`) - so every group is nine columns wide. See BID AND THE
+PAGE WIDTH at WIDTHS for what paid for the ninth column.
 
 Layout, matching the 2022 file: group 1 and group 2 together hold the
 Overall Board (TQB/RB/WR/TE, ranked by MY$, continuing from the bottom of
@@ -172,26 +174,54 @@ from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from sffl import bidguide
 from sffl.identity import NFL_TEAMS
 from sffl.render import intel as intel_mod
 from sffl.render.rows import overall_board
 
-HEADERS = ["Rank", "Name", "Team/Bye", "Pos", "Tier", "AVG", "MY$", "EST$"]
+HEADERS = ["Rank", "Name", "Team/Bye", "Pos", "Tier", "AVG", "MY$", "EST$",
+           "BID"]
 
 # Column widths in Excel width units (~one default-font character each),
 # measured from the 2022 template and rounded. `numeric` covers AVG, MY$ and
 # EST$ - the three right-aligned number columns.
+#
+# BID AND THE PAGE WIDTH (2026-12-16). The eight template columns used 940 of
+# the page's natural pixels (see _board_width_px), ending 0.75in inside the
+# paper's right edge. A ninth column could not simply be added: at a numeric
+# column's 3.5 units the right edge lands 0.06in from the paper, inside any
+# printer's unprintable margin, so the last column would be cut off on the
+# auction-morning print. Two widths paid for it instead:
+#   tier 3.8 -> 2.8  Rank's width. Tier holds one digit, and its header "Tier"
+#                    is a narrower word than "Rank" in any proportional font,
+#                    which the template itself prints at 2.8.
+#   bid  2.6         the header "BID", narrower again than "Rank", and up to
+#                    three digits (Calibri's digits are tabular, about 0.51em:
+#                    three are ~16px of the column's ~18).
+# That ends the board 0.27in inside the paper, past PRINTER_EDGE_IN, and
+# _check_board_width refuses any layout that does not. The page has never
+# been checked on paper; this is the module's pixel arithmetic, the same the
+# Key & Intel sheet is held to.
 WIDTHS = {
     "rank": 2.8,
     "name": 11.6,
     "team_bye": 5.1,
     "pos": 3.8,
-    "tier": 3.8,
+    "tier": 2.8,
     "numeric": 3.5,
+    "bid": 2.6,
 }
 SPACER_WIDTH = 0.9
-N_COLS = len(HEADERS)          # 8 columns per group
-GROUP_GAP = N_COLS + 1         # 8 data columns + 1 spacer column
+# The WIDTHS key of each HEADERS column, in order.
+COLUMN_WIDTH_KEYS = ["rank", "name", "team_bye", "pos", "tier",
+                     "numeric", "numeric", "numeric", "bid"]
+N_COLS = len(HEADERS)          # 9 columns per group
+GROUP_GAP = N_COLS + 1         # 9 data columns + 1 spacer column
+
+# How far inside the paper's right edge the board must end: a quarter inch,
+# the usual unprintable margin of an office printer. The sheet's own right
+# margin is 0, so nothing else keeps the last column off that strip.
+PRINTER_EDGE_IN = 0.25
 
 FONT = Font(name="Calibri", size=8)
 FONT_BOLD = Font(name="Calibri", size=8, bold=True)
@@ -337,7 +367,8 @@ CONTINUED_IN = (
 # Total width of one column group, in the same Excel width units as WIDTHS -
 # the ceiling a section title has to stay inside. See _title_width_units.
 GROUP_WIDTH = (WIDTHS["rank"] + WIDTHS["name"] + WIDTHS["team_bye"]
-               + WIDTHS["pos"] + WIDTHS["tier"] + 3 * WIDTHS["numeric"])
+               + WIDTHS["pos"] + WIDTHS["tier"] + 3 * WIDTHS["numeric"]
+               + WIDTHS["bid"])
 
 # An Excel column-width unit is the width of the '0' glyph in the workbook's
 # Normal-style font, which openpyxl leaves at Calibri 11 - 7 pixels at
@@ -361,10 +392,9 @@ def _title_width_units(title):
 
 
 def _set_widths(ws, col0):
-    """Apply the measured widths to one 8-column group starting at col0
+    """Apply the measured widths to one column group starting at col0
     (1-indexed), and a spacer immediately after it."""
-    order = ["rank", "name", "team_bye", "pos", "tier",
-             "numeric", "numeric", "numeric"]
+    order = COLUMN_WIDTH_KEYS
     for i, key in enumerate(order):
         letter = ws.cell(1, col0 + i).column_letter
         ws.column_dimensions[letter].width = WIDTHS[key]
@@ -464,6 +494,10 @@ def _write_data_row(ws, row, col0, r, pos_labels):
     # absent estimate means.
     est = round(r.est_price, 0) if r.est_price is not None else ""
     ws.cell(row, col0 + 7, est).font = FONT
+    # BID is always one of the two numbers beside it (or the $1 minimum),
+    # picked by the rule in sffl.bidguide; Key & Intel prints the rule and
+    # the ranges.
+    ws.cell(row, col0 + 8, bidguide.bid(r.my_dollars, r.est_price).value).font = FONT
 
 
 def _overall_capacity():
@@ -1009,6 +1043,35 @@ def _column_px(width_units):
     return int(round(width_units * PX_PER_WIDTH_UNIT)) + CELL_PADDING_PX
 
 
+def _board_width_px():
+    """Natural pixels the Board's printed columns take: three column groups
+    and the two spacers between them. (The spacer set after group 3 is outside
+    the ruled grid and prints nothing.)"""
+    per_group = sum(_column_px(WIDTHS[k]) for k in COLUMN_WIDTH_KEYS)
+    return 3 * per_group + 2 * _column_px(SPACER_WIDTH)
+
+
+def _board_right_edge_in():
+    """Where the Board's last column ends, in inches from the paper's left
+    edge, once the print scale has shrunk it."""
+    return (MARGIN_LEFT_IN
+            + _board_width_px() * (SCALE_PCT / 100.0) / 96.0)
+
+
+def _check_board_width():
+    """Refuse a Board layout whose last column reaches the printer's
+    unprintable strip. See BID AND THE PAGE WIDTH at WIDTHS."""
+    edge = _board_right_edge_in()
+    limit = PAGE_WIDTH_IN - PRINTER_EDGE_IN
+    if edge > limit:
+        raise ValueError(
+            "the Board's columns end %.2fin from the paper's left edge; a "
+            "%.0fin landscape page leaves %.2fin before the printer's "
+            "%.2fin unprintable strip, so the last column would be cut off. "
+            "Narrow a column (WIDTHS) rather than the margin."
+            % (edge, PAGE_WIDTH_IN, limit, PRINTER_EDGE_IN))
+
+
 def _chars_per_line(width_units, font_pt, bold=False):
     """How many characters this module will allow on one line of that column.
 
@@ -1209,6 +1272,7 @@ def render_xlsx(lg, rows, path, intel=None):
     """
     if not rows:
         raise ValueError("render_xlsx: rows is empty; nothing to render")
+    _check_board_width()
 
     wb = Workbook()
     ws = wb.active
@@ -1218,7 +1282,7 @@ def render_xlsx(lg, rows, path, intel=None):
     ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
     ws.page_setup.scale = SCALE_PCT
     ws.sheet_view.showGridLines = False
-    ws.page_margins.left = 0.75
+    ws.page_margins.left = MARGIN_LEFT_IN
     ws.page_margins.right = 0.0
     ws.page_margins.top = MARGIN_TOP_IN
     ws.page_margins.bottom = MARGIN_BOTTOM_IN
