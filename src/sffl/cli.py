@@ -16,7 +16,7 @@ import warnings
 from sffl.calibrate import load_curves
 from sffl.fit import (DEFAULT_TQB_STARTERS, SeasonMismatchError,
                       UnverifiedPricesSeasonWarning, choose_policy,
-                      load_prices)
+                      load_prices, policy_record)
 from sffl.identity import NFL_TEAMS, normalize_name
 from sffl.league import load_league
 from sffl.market import assign_expected_prices, fit_price_curve
@@ -1172,15 +1172,10 @@ def cmd_fit_market(args):
     except SeasonMismatchError as exc:
         raise SystemExit(str(exc))
 
+    # choose_policy leaves the pool valued under the winner (since
+    # 2026-12-16), which is what the curve below must be fitted against.
     policy, reports = choose_policy(lg, pool, prices)
     chosen = [r for r in reports if r["policy"] == policy][0]
-
-    # choose_policy leaves the pool carrying the LAST policy's numbers, not
-    # the winner's - see its docstring. Re-run the valuation with the chosen
-    # policy before fitting, or the curve is fit against the wrong dollars.
-    levels = replacement_levels(lg, pool, policy)
-    assign_vorp(lg, pool, levels)
-    assign_dollars(lg, pool)
 
     pairs = []
     for p in pool:
@@ -1197,6 +1192,10 @@ def cmd_fit_market(args):
         "top10_mae": round(chosen["top10_mae"], 4),
         "top10_bias": round(chosen["top10_bias"], 4),
     }
+    # Every policy's figures and how far the winner won by (board d3cbb81b,
+    # 2026-12-16). The top-level mae/top10_* stay the chosen policy's, which
+    # is what Key & Intel and NEXT.md's facts block read.
+    diagnostics.update(policy_record(reports, policy))
     # The Key & Intel page's Team QB caveat, measured here on the prices
     # this model is fitted from. A board that applies the model has no prices
     # of its own to measure it with (off-season item 5, 2026-12-16).
@@ -1251,7 +1250,14 @@ def cmd_fit_market(args):
     except OSError as exc:
         raise SystemExit(str(exc))
     print("wrote %s" % args.out)
-    print("  policy chosen from these prices: %s" % policy)
+    print("  policy chosen from these prices: %s (top10_cost margin %.4f)"
+          % (policy, diagnostics["top10_cost_margin"]))
+    for name in sorted(diagnostics["policies"]):
+        r = diagnostics["policies"][name]
+        print("    %-9s n=%d mae=%.4f rmse=%.4f top10_mae=%.4f "
+              "top10_bias=%+.4f top10_cost=%.4f"
+              % (name, r["n"], r["mae"], r["rmse"], r["top10_mae"],
+                 r["top10_bias"], r["top10_cost"]))
     print("  curve: a=%.4f b=%.4f from %d observations"
           % (curve[0], curve[1], len(pairs)))
     return 0

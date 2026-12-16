@@ -388,38 +388,120 @@ def score_fit(lg, pool, prices, policy):
 
 
 def top10_cost(report):
-    """Rank policies by top-10 error with systematic error counted twice.
+    """Rank policies by top-10 error with one-way error counted twice.
 
-    WHY NOT top10_mae ALONE. It was, until the 2026 prices arrived and showed
-    what it cannot see. Measured year-matched against them, `draftable` beat
-    `starter` on top10_mae ($9.08 against $10.06) while being far worse in the
-    only way that matters: its top-10 error is ENTIRELY systematic - mae $9.08
-    against bias -$9.08, so every one of its ten most expensive matched
-    players is under-priced, by about $9 apiece. `starter`'s error is roughly
-    half noise and half bias: mae $10.06 against bias +$5.10.
+    mae already holds the bias once; adding |bias| counts it again, so pure
+    noise is charged once and pure one-way error twice. The weight of 1 on
+    |bias| is a judgement, not a derivation.
 
-    Those are not equally bad. Noise averages out across thirteen roster spots;
-    a policy that under-prices every expensive player by $9 loses every one of
-    them, and no amount of drafting skill recovers that. So bias is added to
-    mae: it is already inside mae once, and this counts it again. Pure noise is
-    charged once, pure bias twice.
+    WHY IT EXISTS (08-27 figures, from the 2026 prices BEFORE the 08-30
+    isotonic curves; no current run produces them). `draftable` had the lower
+    top10_mae, $9.08 against $10.06, and all of it one way: bias -$9.08, so
+    each of its ten matched players was under-priced. `starter` had bias
+    +$5.10. top10_mae alone would have chosen draftable; this chose starter,
+    as does any weight on |bias| above 0.248.
 
-    THE FIGURES ABOVE ARE MEASURED, from the real 2026 extract and prices.
-    `test_a_lower_top10_mae_does_not_win_when_it_is_all_bias` PINS them as
-    constants and records the recipe that produced them in a comment; it
-    cannot re-derive them, because the extract is gitignored licensed data
-    and is not present in a clean checkout. What that test enforces on its
-    own is the RELATIONSHIP between them (draftable's |bias|/mae > 0.95,
-    starter's < 0.6), which is what the decision rests on and what survives
-    a projection refresh. `market/2026.yaml`'s `diagnostics` carries the
-    starter pair from a real run. They used to read
-    "$10.34 against bias -$10.34" and "a bias of -$0.25" - the -$0.25 came
-    from a different table's dollar band, and starter's real top-10 bias is
-    +$5.10. The decision is unchanged either way (the ratio test, not the
-    decimals, is what it rests on), but a docstring quoting a number no run
-    produces is the failure this whole area exists to prevent.
+    TODAY'S FIGURES live in `market/2026.yaml`'s `diagnostics.policies`
+    (written by `sffl fit-market`, never typed in) and in NEXT.md's
+    machine-checked block. On 2026-12-16, current curves: starter $9.16 /
+    +$4.10, draftable $9.26 / -$9.26, so starter now wins on top10_mae alone
+    and at every bias weight.
+
+    WHAT THE TEN ARE, AND WHY THE BIAS LEANS. score_fit takes the ten highest
+    PRICES PAID. In 2026 nine of them were round-one slot bids, where the
+    price is the highest of twelve sealed bids: the winner's curse puts it
+    above what the room as a whole thought the player was worth. Ranking by
+    price also picks the players whose price overshot. Both push the same
+    way, so a board that predicted each player's expected price exactly
+    would still show a NEGATIVE top10_bias here, and |bias| then rewards a
+    board that over-prices the top. It is not neutral between the two
+    policies: it flatters starter (over) and blames draftable (under).
+    Ordered instead by a pre-auction ranking (NEXT.md "POLICY RECORD"),
+    draftable is still under on all ten, by $7.7 to $7.9, and starter's
+    over-pricing grows to $5.4-$6.9; the rule then picks starter on the
+    vendor's order and draftable, by $0.56, on the consensus order.
+
+    Ten is also few: one player moves the bias by a tenth of his error.
+    starter's bias is +$4.10 at the top 10 and -$1.39 at the top 16.
+
+    Neither direction of error averages out. Under-pricing the top loses
+    those players to the room; over-pricing it wins them at the winner's
+    price. Which costs more is the open call recorded in NEXT.md; this
+    function does not settle it.
     """
     return report["top10_mae"] + abs(report["top10_bias"])
+
+
+def top10_cost_margin(reports, policy):
+    """How far the chosen policy won by: the runner-up's cost minus its own.
+
+    0 when only one report exists. Stored beside the curve so a close call
+    reads as close a year later, without the licensed extract to rerun it.
+    """
+    mine = [top10_cost(r) for r in reports if r["policy"] == policy][0]
+    others = [top10_cost(r) for r in reports if r["policy"] != policy]
+    if not others:
+        return 0.0
+    return min(others) - mine
+
+
+def policy_record(reports, policy):
+    """Both policies' fit figures and the margin, for `diagnostics`.
+
+    Rounded to 4 places like the rest of `diagnostics`. Every policy is
+    kept, not just the winner: the 08-27 draftable figures were never
+    written down anywhere a later run could check them, and went unmeasured
+    from 08-30 to 12-16.
+    """
+    out = {}
+    for r in reports:
+        out[r["policy"]] = {
+            "n": int(r["n"]),
+            "mae": round(r["mae"], 4),
+            "rmse": round(r["rmse"], 4),
+            "top10_mae": round(r["top10_mae"], 4),
+            "top10_bias": round(r["top10_bias"], 4),
+            "top10_cost": round(top10_cost(r), 4),
+        }
+    return {"policies": out,
+            "top10_cost_margin": round(top10_cost_margin(reports, policy), 4)}
+
+
+def order_check(pool, prices, rank_of, k=10):
+    """Top-k error with the k chosen by a pre-auction order, not by price.
+
+    `rank_of` maps a normalised pool name to a rank (lower is earlier) from
+    something fixed before the auction and blind to the policy: a vendor's
+    overall rank or a consensus ranking. The pool must already be valued
+    (`_dollars`) under the policy being checked. Priced players the order
+    does not rank are left out and counted in `unranked`.
+
+    It answers what `top10_cost` cannot: whether a top-10 bias belongs to the
+    board or to picking the ten by the price they went for (see top10_cost).
+    Returns n, mae, bias (signed, model minus paid), under (how many of the k
+    were under-priced) and unranked.
+    """
+    rows = []
+    unranked = 0
+    for p in pool:
+        key = normalize_name(p.name)
+        if key not in prices:
+            continue
+        if key not in rank_of:
+            unranked += 1
+            continue
+        rows.append((rank_of[key], p.stats["_dollars"], prices[key]))
+    rows.sort(key=lambda t: t[0])
+    top = rows[:k]
+    if not top:
+        return {"n": 0, "mae": float("inf"), "bias": float("inf"),
+                "under": 0, "unranked": unranked}
+    errs = [m - a for _, m, a in top]
+    return {"n": len(errs),
+            "mae": sum(abs(e) for e in errs) / len(errs),
+            "bias": sum(errs) / len(errs),
+            "under": sum(1 for e in errs if e < 0),
+            "unranked": unranked}
 
 
 def choose_policy(lg, pool, prices):
@@ -429,16 +511,20 @@ def choose_policy(lg, pool, prices):
     players are where a mispriced board actually costs money, and it is
     penalised for systematic bias - see `top10_cost`.
 
-    Side effect: this calls score_fit twice, and score_fit mutates the pool
-    in place (assign_vorp/assign_dollars overwrite stats['_vorp'] and
-    stats['_dollars']). The pool is left carrying the *second* policy's
-    numbers regardless of which policy wins - do not read _vorp/_dollars off
-    the pool after calling this and assume they belong to `best`. Re-run the
-    valuation with the chosen policy if you need the pool's state to match it.
+    The pool comes back valued under the WINNER. score_fit values the pool
+    in place (stats['_vorp'] and stats['_dollars']) once per policy, so this
+    re-runs the winner's valuation last. Until 2026-12-16 it left the second
+    policy's numbers on the pool and said so; callers had to remember to
+    re-run.
+
+    An exact tie on top10_cost goes to the first policy in POLICIES
+    (starter): `min` keeps the first of equal keys. There used to be a
+    tie-break on overall mae, but two float costs from different policies
+    are never exactly equal on real prices, so it never fired.
 
     Raises ValueError if neither policy matched a single observed price. Both
-    reports would otherwise tie on (n=0, top10_cost=inf, mae=inf), and picking
-    a "winner" from that tie is picking with no evidence at all - the wrong
+    reports would otherwise tie on (n=0, top10_cost=inf), and picking a
+    "winner" from that tie is picking with no evidence at all - the wrong
     kind of silent failure for a pipeline whose whole point is not guessing.
     """
     reports = [score_fit(lg, pool, prices, p) for p in POLICIES]
@@ -448,5 +534,9 @@ def choose_policy(lg, pool, prices):
             "%d prices loaded); this policy choice has zero evidence behind it. "
             "Check whether %s needs a new entry for a misspelled or renamed "
             "player." % (len(pool), len(prices), DEFAULT_ALIASES))
-    best = min(reports, key=lambda r: (top10_cost(r), r["mae"]))
+    best = min(reports, key=top10_cost)
+    if best is not reports[-1]:
+        levels = replacement_levels(lg, pool, best["policy"])
+        assign_vorp(lg, pool, levels)
+        assign_dollars(lg, pool)
     return best["policy"], reports

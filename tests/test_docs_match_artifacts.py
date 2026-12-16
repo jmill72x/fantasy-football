@@ -4,8 +4,8 @@ CLAUDE.md mandates NEXT.md as the first thing any session reads: "it carries
 the current state, what to work on next, and the facts you must not
 re-derive." A wrong number there is not cosmetic - it is acted upon. This
 project has already lost real time to a fabricated `top10_bias` of -0.25 that
-sat in two docstrings and a test until somebody finally measured it at +5.10,
-and to a five-stat isotonic bundle that stayed written down as five for hours
+sat in two docstrings and a test until somebody finally measured it at +5.10
+(08-27; +4.10 on the 08-30 curves, and still quoted as +5.10 for months), and to a five-stat isotonic bundle that stayed written down as five for hours
 after `pass_yds` was reverted out of it.
 
 Prose cannot be checked mechanically, and most of NEXT.md is prose that
@@ -100,6 +100,13 @@ def test_next_md_quotes_the_committed_market_coefficients():
     tqb = diag["team_qb"]
     assert int(facts["market_team_qb"][0]) == tqb["tqb_n"]
     assert float(facts["market_team_qb"][1]) == tqb["tqb_mae"]
+    # The policy that lost, and by how much (board d3cbb81b, 2026-12-16):
+    # top-10 mae, top-10 bias, overall mae; then the top10_cost margin.
+    draftable = diag["policies"]["draftable"]
+    assert float(facts["market_draftable"][0]) == draftable["top10_mae"]
+    assert float(facts["market_draftable"][1]) == draftable["top10_bias"]
+    assert float(facts["market_draftable"][2]) == draftable["mae"]
+    assert float(facts["market_policy_margin"][0]) == diag["top10_cost_margin"]
 
 
 def test_the_top10_bias_is_positive_and_is_not_the_fabricated_number():

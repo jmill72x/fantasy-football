@@ -1,7 +1,10 @@
 import pytest
+import yaml
 
-from sffl.fit import load_prices, score_fit, choose_policy, top10_cost
-from sffl.identity import NFL_TEAMS, Resolver
+import sffl.fit as fit_mod
+from sffl.fit import (POLICIES, load_prices, score_fit, choose_policy,
+                      order_check, policy_record, top10_cost)
+from sffl.identity import NFL_TEAMS, Resolver, normalize_name
 from sffl.league import load_league
 from sffl.schema import PlayerProjection
 
@@ -241,36 +244,29 @@ def test_top10_cost_charges_systematic_error_twice_and_noise_once():
     assert top10_cost(noisy) < top10_cost(biased)
 
 
+# The 2026 prices as measured on 2026-08-27, BEFORE the 08-30 isotonic curves
+# (calibration/2025.yaml was rebuilt that day). No current run produces these
+# figures: today's live in market/2026.yaml's diagnostics.policies and are
+# checked by test_the_persisted_2026_policy_record_picks_the_persisted_policy.
+# They stay here as a fixed case: the one that made top10_cost necessary.
+AUG27_STARTER = dict(top10_mae=10.0638, top10_bias=5.1042)
+AUG27_DRAFTABLE = dict(top10_mae=9.0782, top10_bias=-9.0782)
+
+
 def test_a_lower_top10_mae_does_not_win_when_it_is_all_bias():
-    # MEASURED, not quoted. The previous value here (top10_bias=-0.25 for
-    # starter) was lifted from the $26+ band of a different table and
-    # asserted that starter's top-10 is essentially unbiased. It over-prices
-    # by about $5/player across the ten most expensive priced players. The
-    # policy decision these numbers pin is correct either way - starter wins
-    # for any bias weight above 0.25 - but a green test asserting a bias
-    # that is not there is this codebase's signature failure in miniature.
+    # The 08-27 case (see AUG27_*). The earlier value here
+    # (top10_bias=-0.25 for starter) was never a top-10 figure; starter's
+    # top-10 was +$5.10 on 08-27, and starter won for any bias weight above
+    # 0.248.
     #
-    # Reproduced with (PYTHONPATH=src):
-    #   pool = build_pool(lg, "sources/draftsharks.yaml",
-    #       "data/extracts/Draft Sharks/2026/rankings-2026-08-23.csv", 2026, None)
-    #   curves = load_curves("calibration/2025.yaml")  # score_season_calibrated
-    #   prices = load_prices("data/league/auction-rosters-2026.csv",
-    #       tqb_starters_path="identity/tqb-2026-starters.yaml", season=2026)
-    #   score_fit(lg, pool, prices, policy)
-    # This is exactly what `sffl fit-market` runs, and the starter figures
-    # below reproduce market/2026.yaml's persisted `diagnostics` exactly.
-    #
-    # draftable wins on top10_mae ($9.08 vs $10.06) and must still lose: its
-    # top-10 error is almost entirely systematic (|top10_bias| is ~100% of
-    # top10_mae - every one of its ten most expensive matched players is
-    # under-priced in the same direction). starter's error is roughly half
-    # noise, half bias (|top10_bias| is ~half of top10_mae) - a materially
-    # different, and much more recoverable, kind of wrong. That relationship,
-    # not the exact decimals, is what the decision rests on and what will
-    # still hold the next time projections are refreshed and these numbers
-    # drift.
-    starter = _report("starter", top10_mae=10.0638, top10_bias=5.1042)
-    draftable = _report("draftable", top10_mae=9.0782, top10_bias=-9.0782)
+    # draftable won on top10_mae ($9.08 vs $10.06) and must still lose: all
+    # of its top-10 error went one way (every one of the ten priced-highest
+    # was under-priced). What the rule cannot tell from these figures alone
+    # is how much of that is the board and how much is ranking the ten by
+    # the price they went for; see fit.top10_cost and NEXT.md "POLICY
+    # RECORD" for the check by a pre-auction order.
+    starter = _report("starter", **AUG27_STARTER)
+    draftable = _report("draftable", **AUG27_DRAFTABLE)
     assert draftable["top10_mae"] < starter["top10_mae"]
     # draftable's top-10 error is almost entirely systematic bias ...
     assert abs(draftable["top10_bias"]) / draftable["top10_mae"] > 0.95
@@ -302,24 +298,128 @@ def test_score_fit_reports_signed_top10_bias():
         assert abs(report["top10_bias"]) <= report["top10_mae"] + 1e-9
 
 
-def test_the_2026_prices_pick_starter_over_draftable():
-    """The regression this rule exists for.
-
-    Measured year-matched on the real 2026 prices (see the reproduction
-    recipe in test_a_lower_top10_mae_does_not_win_when_it_is_all_bias),
-    draftable wins top10_mae ($9.08 vs $10.06) while under-pricing its ten
-    most expensive matched players almost entirely one-directionally, by
-    about $9 apiece. Before top10_cost, choose_policy shipped that board.
-
-    starter's top10_bias is +5.10, not the -0.25 an earlier version of this
-    test asserted (that number was lifted from the $26+ band of a different
-    table). The measured bias here is still small enough, relative to
-    draftable's near-total systematic error, that the decision is unaffected -
-    which is what this test actually pins.
-    """
-    starter = _report("starter", top10_mae=10.0638, top10_bias=5.1042)
-    draftable = _report("draftable", top10_mae=9.0782, top10_bias=-9.0782)
+def test_the_08_27_figures_pick_starter_over_draftable():
+    """The regression this rule exists for, on the 08-27 figures (AUG27_*).
+    Before top10_cost, choose_policy shipped draftable on them."""
+    starter = _report("starter", **AUG27_STARTER)
+    draftable = _report("draftable", **AUG27_DRAFTABLE)
     assert min([starter, draftable], key=top10_cost)["policy"] == "starter"
+    # The weight on |bias| at which the two tie, quoted in fit.top10_cost.
+    tie = ((starter["top10_mae"] - draftable["top10_mae"])
+           / (abs(draftable["top10_bias"]) - abs(starter["top10_bias"])))
+    assert round(tie, 3) == 0.248
+
+
+def test_the_persisted_2026_policy_record_picks_the_persisted_policy():
+    """Today's figures, read from the artifact rather than typed in.
+
+    `sffl fit-market` writes both policies' reports and the margin into
+    market/2026.yaml (board d3cbb81b, 2026-12-16); the extract they come from
+    is gitignored, so this cannot rerun them, but it checks that the record
+    is whole and agrees with the policy and the top-level figures beside it.
+    """
+    with open("market/2026.yaml") as fh:
+        diag_doc = yaml.safe_load(fh)
+    diag = diag_doc["diagnostics"]
+    recs = diag["policies"]
+    assert set(recs) == {"starter", "draftable"}
+    reports = [dict(r, policy=name) for name, r in recs.items()]
+    # Each figure is rounded to 4 places from the unrounded run, so sums of
+    # rounded figures may differ in the last place.
+    for r in reports:
+        assert abs(r["top10_cost"] - (r["top10_mae"] + abs(r["top10_bias"]))) < 2e-4
+    best = min(reports, key=lambda r: r["top10_cost"])
+    assert best["policy"] == diag_doc["policy"]
+    chosen = recs[diag_doc["policy"]]
+    assert (chosen["mae"], chosen["top10_mae"], chosen["top10_bias"]) == (
+        diag["mae"], diag["top10_mae"], diag["top10_bias"])
+    others = [r["top10_cost"] for r in reports if r is not best]
+    assert abs(diag["top10_cost_margin"]
+               - (min(others) - best["top10_cost"])) < 2e-4
+    assert diag["top10_cost_margin"] > 0
+
+
+@pytest.mark.parametrize("winner", POLICIES)
+def test_choose_policy_leaves_the_pool_valued_under_the_winner(monkeypatch,
+                                                                 winner):
+    # Each policy is forced to win in turn: the old bug only showed when the
+    # winner was not the last policy scored.
+    # Deep enough at every position that the two policies' replacement
+    # levels differ (draftable reaches further down than starter).
+    pool = [player("Ja'Marr Chase", "WR", 300), player("Chase Brown", "RB", 220),
+            player("Bijan Robinson", "RB", 280), player("Nico Collins", "WR", 190)]
+    for i in range(200):
+        pool.append(player("Depth %s %d" % ("RB WR TE".split()[i % 3], i),
+                           "RB WR TE".split()[i % 3], 180 - 0.8 * i))
+    for pos in ("TQB", "K", "DST"):
+        for i in range(30):
+            pool.append(player("Depth %s %d" % (pos, i), pos, 150 - 3 * i))
+    prices = load_prices(PRICES)
+    monkeypatch.setattr(fit_mod, "top10_cost",
+                        lambda r: 0.0 if r["policy"] == winner else 1.0)
+    got, _ = choose_policy(LG, pool, prices)
+    assert got == winner
+    left = [p.stats["_dollars"] for p in pool]
+    score_fit(LG, pool, prices, winner)
+    assert left == [p.stats["_dollars"] for p in pool]
+    # The two policies must value this pool differently, or the test
+    # could not tell them apart.
+    score_fit(LG, pool, prices, [p for p in POLICIES if p != winner][0])
+    assert left != [p.stats["_dollars"] for p in pool]
+
+
+def test_an_exact_cost_tie_goes_to_the_first_policy(monkeypatch):
+    # The old (cost, mae) key fell back to overall mae on a tie; on real
+    # prices two policies' float costs never tie exactly, so that branch was
+    # dead. Now a tie goes to the first of POLICIES, whatever the maes say.
+    pool = [player("Ja'Marr Chase", "WR", 200)] + filler_players()
+
+    def fake_score(lg, pool, prices, policy):
+        mae = 9.0 if policy == POLICIES[0] else 1.0
+        return {"policy": policy, "n": 5, "mae": mae, "rmse": mae,
+                "top10_mae": 5.0, "top10_bias": 1.0, "by_pool": {}}
+    monkeypatch.setattr(fit_mod, "score_fit", fake_score)
+    best, _ = choose_policy(LG, pool, load_prices(PRICES))
+    assert best == POLICIES[0]
+
+
+def test_policy_record_keeps_every_policy_and_the_margin():
+    starter = _report("starter", top10_mae=9.16094, top10_bias=4.10251, mae=4.4)
+    draftable = _report("draftable", top10_mae=9.26243, top10_bias=-9.26243)
+    rec = policy_record([starter, draftable], "starter")
+    assert set(rec["policies"]) == {"starter", "draftable"}
+    assert rec["policies"]["starter"]["top10_mae"] == 9.1609
+    assert rec["policies"]["draftable"]["top10_bias"] == -9.2624
+    assert rec["policies"]["starter"]["top10_cost"] == round(9.16094 + 4.10251, 4)
+    assert rec["policies"]["starter"]["rmse"] == round(4.4 * 1.5, 4)
+    assert rec["top10_cost_margin"] == round(
+        (9.26243 * 2) - (9.16094 + 4.10251), 4)
+    # A margin is the winner's lead, so it is negative only if the caller
+    # names a policy that did not win.
+    assert policy_record([starter, draftable], "draftable")[
+        "top10_cost_margin"] < 0
+
+
+def test_order_check_ranks_by_the_given_order_not_by_price():
+    # Two priced players; the order puts the CHEAPER one first, so k=1 must
+    # score him, whatever he cost.
+    pool = [player("Ja'Marr Chase", "WR", 200), player("Chase Brown", "RB", 120)]
+    pool += filler_players()
+    prices = load_prices(PRICES)
+    score_fit(LG, pool, prices, "starter")
+    keys = [normalize_name(p.name) for p in pool[:2]]
+    assert all(k in prices for k in keys)
+    cheap, dear = sorted(keys, key=lambda k: prices[k])
+    got = order_check(pool, prices, {cheap: 1, dear: 2}, k=1)
+    p_cheap = [p for p in pool if normalize_name(p.name) == cheap][0]
+    assert got["n"] == 1
+    assert got["bias"] == p_cheap.stats["_dollars"] - prices[cheap]
+    assert got["mae"] == abs(got["bias"])
+    assert got["under"] == (1 if got["bias"] < 0 else 0)
+    # A priced player the order does not rank is left out and counted.
+    got = order_check(pool, prices, {cheap: 1}, k=10)
+    assert got["n"] == 1 and got["unranked"] == 1
+    assert order_check(pool, prices, {}, k=10)["n"] == 0
 
 
 def test_prices_seasons_reads_the_column_for_THE_WHOLE_FILE():

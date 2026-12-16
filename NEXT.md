@@ -18,12 +18,14 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - market_top10_mae: `9.1609`
 - market_top10_bias: `4.1025`
 - market_team_qb: `21` units, MY$ mae `7.7886`
+- market_draftable: top10 mae `9.2624`, top10 bias `-9.2624`, mae `3.9878`
+- market_policy_margin: `5.2614`
 - isotonic_stats: `pass_cmp`, `rec_ct`, `rec_yds`, `rush_yds`
 - interpolated_stats: `def_pa`, `def_ya`, `pass_yds`
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1462` passed
+- full_suite: `1469` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -60,6 +62,79 @@ commands.
   scope, asked through Jarvis). The hard limit is 2027-02-28.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
+
+## POLICY RECORD 2026-12-16: staged on `john/policy-record-1216` (boards d3cbb81b, 6880bcee)
+
+From Ultron's 12-16 methods review of `choose_policy`/`top10_cost`: the pick (starter) is
+probably right, but the rule isn't reusable as it stands. Worktree
+`~/Projects/.worktrees/ff-policy-record`, off `e207510`. **The decision rule is
+unchanged**; it waits on Jeff's two calls from that review and on board items 342594d4 and
+2c91eac2. The
+refit changed neither the curve nor the policy (same `a`, `b`, `policy: starter`, same
+top-level diagnostics; only new fields).
+
+- **`fit-market` now records both policies** in `market/2026.yaml`
+  `diagnostics.policies` (n, mae, rmse, top10_mae, top10_bias, top10_cost) and
+  `diagnostics.top10_cost_margin` (runner-up's cost minus the winner's). It prints them
+  too. The facts block carries draftable and the margin.
+- **Today's figures, 2026 prices, current curves** (first draftable measurement since
+  08-30):
+
+  | policy | mae | rmse | top10 mae | top10 bias | top10_cost |
+  |---|---|---|---|---|---|
+  | starter (chosen) | $4.42 | $7.12 | $9.16 | +$4.10 | 13.26 |
+  | draftable | $3.99 | $5.95 | $9.26 | -$9.26 | 18.52 |
+
+  Margin 5.26. Since the 08-30 curves, starter wins on top10_mae alone too, so it wins at
+  every weight on |bias|. The 08-27 figures (starter $10.06 / +$5.10, draftable $9.08 /
+  -$9.08, tie at a bias weight of 0.248) are history; `tests/test_fit.py` keeps them as a
+  labelled fixed case (`AUG27_*`). Draftable has the lower overall mae and rmse.
+- **The check by a pre-auction order** (`poc/policy_order_check.py`; reads the gitignored
+  extracts, prints aggregates only). `score_fit` takes its top 10 by price paid. Nine of
+  2026's ten were round-one slot bids, the highest of twelve sealed bids (winner's curse),
+  and ranking by price also picks the players whose price overshot. Both make any board
+  look low at the top. So the ten were also picked by two orders fixed before the auction
+  and blind to the policy: the vendor's overall rank (all 156 priced units ranked) and the
+  FantasyPros consensus rank (153 of 156; two cheap Team QB units and a $1 back unranked).
+
+  | top 10 chosen by | starter mae / bias | draftable mae / bias (under) | cost starter v draftable |
+  |---|---|---|---|
+  | price paid (the rule) | $9.16 / +$4.10 | $9.26 / -$9.26 (10 of 10) | 13.26 v 18.52: starter |
+  | vendor rank | $9.15 / +$5.39 | $7.94 / -$7.94 (10 of 10) | 14.54 v 15.87: starter |
+  | consensus rank | $9.02 / +$6.87 | $7.66 / -$7.66 (10 of 10) | 15.88 v 15.32: draftable |
+
+  **In plain terms:** draftable's -$9 is mostly real. Picked by an order that ignores price,
+  it still under-prices all ten top players, by $7.7 to $7.9 each; ranking by price adds
+  only $1.3 to $1.6. But the same ranking hid part of starter's over-pricing: by those
+  orders starter is $5.4 to $6.9 too high at the top, and draftable has the lower top-10
+  mae. With the current rule, starter still wins on the vendor's order (by 1.34) and
+  loses to draftable on the consensus order (by 0.56). So **the pick is not settled by this
+  check**; once the price ranking is taken out it is close to a tie, and it turns on how
+  much one-way error should cost, which is Jeff's call. At k=16 and k=20 the vendor order
+  keeps starter and the consensus order keeps draftable. Neither policy is calibrated at
+  the top: one over-prices it, the other under-prices it.
+- **Fixed (6880bcee):** `choose_policy` now leaves the pool valued under the winner (it
+  used to leave the second policy's numbers; `fit-market` no longer re-runs the
+  valuation itself, `value --policy fit` always did). The `(cost, mae)` tie-break is gone:
+  float costs never tie on real prices, so it never fired; an exact tie now goes to the
+  first of `POLICIES` (starter), and a test pins that. False claims fixed in
+  `fit.top10_cost`'s docstring, `tests/test_fit.py` (the "reproduce market/2026.yaml's
+  diagnostics exactly" comment and the unlabelled constants) and the 08-27 section below.
+  The "noise averages out over thirteen roster spots" reasoning is replaced with the
+  winner's-curse and price-ranking lean, and the point that neither direction of error
+  averages out.
+- **Rerun recipe** (from a tree with the extracts; the inputs are the artifact's
+  `evidence`):
+
+  ```bash
+  PYTHONPATH=src ./.venv/bin/python -m sffl.cli fit-market \
+    --source sources/draftsharks.yaml \
+    --file "data/extracts/Draft Sharks/2026/rankings-2026-08-23.csv" --year 2026 \
+    --prices data/league/auction-rosters-2026.csv \
+    --tqb-starters identity/tqb-2026-starters.yaml \
+    --curves calibration/2025.yaml --out market/2026.yaml --force
+  PYTHONPATH=src ./.venv/bin/python poc/policy_order_check.py
+  ```
 
 ## TEAM QB DOLLARS 2026-12-16: staged on `john/tqb-dollars-1216` (board 34d638b3)
 
@@ -2590,7 +2665,10 @@ training data. Do not "combine both years" to double the sample: without 2025 pr
 there is no 2025 value to pair a 2025 price with, and pairing it with a 2026 value is
 exactly what manufactured the phantom bias.
 
-| | old (mismatched) | new (year-matched) |
+08-27 figures, before the 08-30 curves; today's are in the facts block and "POLICY RECORD"
+above (starter mae $4.42, top-10 mae $9.16 on the current curves).
+
+| | old (mismatched) | new (year-matched, 08-27) |
 |---|---|---|
 | joins | 153 of 156 | **156 of 156** |
 | starter mae / top10 | $5.68 / $11.41 | **$4.34 / $10.06** |
@@ -2605,21 +2683,28 @@ printed "EST$ is a floor at the very top" caveat still holds, just smaller.
 
 ### `choose_policy` had a real defect, now fixed (`fit.top10_cost`)
 
-On the year-matched data `draftable` beat `starter` on the old tiebreak (top10_mae $9.08
-against $10.06) - and shipping it would have been a serious mistake:
+On the year-matched data of 08-27 (before the 08-30 curves) `draftable` beat `starter` on
+the old tiebreak, top10_mae $9.08 against $10.06. Measured on the ten highest prices, the
+set `score_fit` uses: starter $10.06 with bias +$5.10, draftable $9.08 with bias -$9.08,
+so every one of draftable's ten was under-priced. (This section used to show a $26+ band
+table with starter at -$0.25 and draftable at -$10.34 over sixteen players and call
+starter "noise around zero". That table was a different cut and never the top 10; the
+-$0.25 is close to starter's bias over the top 16, not 10.)
 
-```
-STARTER    $26+  MY$ mae $ 9.78   bias $ -0.25     <- noise around zero
-DRAFTABLE  $26+  MY$ mae $10.34   bias $-10.34     <- mae EQUALS |bias|
-```
+`top10_mae` cannot tell one-way error from error in both directions, so
+`top10_cost = top10_mae + |top10_bias|` charges noise once and one-way error twice. It
+picked `starter` on 08-27 (at any weight on |bias| above 0.248) and still does on today's
+curves (at every weight: "POLICY RECORD" above).
 
-For draftable, mae equals |bias| exactly: **all sixteen round-one players under-priced, by
-about $10 each, in the same direction.** `top10_mae` cannot see the difference between that
-and honest noise. Noise averages out over thirteen roster spots; a policy that under-prices
-every expensive player by $10 loses all of them and no drafting skill recovers it.
-
-`top10_cost = top10_mae + |top10_bias|` - pure noise charged once, pure bias twice. Picks
-`starter` on the 2026 data. Four tests pin the rule, including the exact numbers above.
+What this section used to argue, that "noise averages out over thirteen roster spots" while
+one-way error loses every expensive player, was too simple. Two things lean the bias:
+nine of the ten highest prices were round-one slot bids, the highest of twelve sealed
+bids, so the winner's curse puts them above the room's average view of the player; and
+ranking by the price paid picks the players whose price overshot. Both make a board that
+predicts expected prices exactly look low at the top, so |bias| on this set rewards
+over-pricing the top. And neither direction averages out: under-pricing the top loses
+those players, over-pricing wins them at the winner's price. The check by a pre-auction
+order ("POLICY RECORD") measures the lean: about $1.3 to $1.6 of draftable's -$9.26.
 
 ### Tests no longer break every August
 
@@ -2637,20 +2722,13 @@ present and tie-free). **Do not re-point those assertions at the live file.**
   spread plus order, not quarterback style.
 - **`market.py`'s tail-reweighting note is answered: do not adopt it.** It was tuned to
   remove the artifact.
-- The `choose_policy` change is a value-engine change and has NOT had an independent
-  review - it was written, tested and merged in one session. Still true on 2026-12-16; it
-  is for Ultron or Jeff, not code. A review needs to look at: (1) `fit.top10_cost`
-  (mae + |bias|) and why bias is charged twice, against a plain mae or an rmse rule;
-  (2) that the top-10 set is chosen BY PRICE, so policies cannot reshuffle their own
-  scoring set, and whether 10 is too few (one player moves the bias ~10%);
-  (3) `choose_policy`'s tie-break on overall mae and its mutate-the-pool side effect (the
-  pool keeps the second policy's numbers; `_value_pool` reruns the chosen one);
-  (4) the pinned figures in `tests/test_fit.py` (starter 10.0638 / +5.1042, draftable
-  9.0782 / -9.0782) against a rerun on the real 2026 extract and the current curves (the
-  live run on 12-16 prints starter top10 mae $9.16, bias +$4.10, the facts block's
-  `market_top10_*`), and the ratio test the decision rests on;
-  (5) the latent gaming hole (no spread or ordering term), before any third policy joins
-  `POLICIES`; (6) that `market/2026.yaml` was fitted under the policy this rule picks.
+- **The `choose_policy` review: Ultron did it on 2026-12-16.** Verdict: starter is probably
+  right, but the rule isn't reusable as it stands. Items (3) and (4) of the old checklist
+  (the dead mae tie-break, the mutate-the-pool side effect, the stale pinned figures) and
+  the measurement Ultron asked for are done in "POLICY RECORD" at the top. Still open: the
+  rule itself (the weight on |bias|, ranking the ten by price, k=10), waiting on Jeff's two
+  calls from that review and board items 342594d4 and 2c91eac2; and the latent gaming hole (no spread or
+  ordering term), before any third policy joins `POLICIES`.
 
 ## THE YEAR'S LESSONS, BAKED IN (2026-08-27)
 

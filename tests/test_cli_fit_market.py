@@ -60,6 +60,26 @@ def test_the_model_records_the_team_qb_miss_beside_its_curve(tmp_path):
     assert "median" not in rec  # one unit: no split to record
 
 
+def test_the_model_records_both_policies_and_the_margin(tmp_path):
+    # Board d3cbb81b (2026-12-16): the losing policy's figures were never
+    # written down, so draftable went unmeasured from 08-30 to 12-16.
+    from sffl.fit import POLICIES
+    from sffl.market_model import load
+    argv, out = _args(tmp_path)
+    assert main(argv) == 0
+    m = load(out)
+    diag = m.diagnostics
+    assert set(diag["policies"]) == set(POLICIES)
+    for rec in diag["policies"].values():
+        assert set(rec) == {"n", "mae", "rmse", "top10_mae", "top10_bias",
+                            "top10_cost"}
+    chosen = diag["policies"][m.policy]
+    assert chosen["top10_mae"] == diag["top10_mae"]
+    assert chosen["top10_bias"] == diag["top10_bias"]
+    assert chosen["mae"] == diag["mae"]
+    assert diag["top10_cost_margin"] >= 0
+
+
 def test_a_fit_with_no_priced_team_qb_records_no_team_qb_block(tmp_path):
     from sffl.market_model import load
     argv, out = _args(tmp_path)

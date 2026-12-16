@@ -3,6 +3,21 @@ curve:
   b: 0.6511171620237226
 diagnostics:
   mae: 4.4154
+  policies:
+    draftable:
+      mae: 3.9878
+      n: 156
+      rmse: 5.9484
+      top10_bias: -9.2624
+      top10_cost: 18.5247
+      top10_mae: 9.2624
+    starter:
+      mae: 4.4154
+      n: 156
+      rmse: 7.1212
+      top10_bias: 4.1025
+      top10_cost: 13.2633
+      top10_mae: 9.1609
   team_qb:
     flex_mae: 4.6169
     flex_n: 109
@@ -14,6 +29,7 @@ diagnostics:
     tqb_mae: 7.7886
     tqb_n: 21
   top10_bias: 4.1025
+  top10_cost_margin: 5.2614
   top10_mae: 9.1609
 evidence:
   curves_file: calibration/2025.yaml
