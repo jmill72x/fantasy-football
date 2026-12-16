@@ -142,8 +142,10 @@ def test_market_curve_fits_and_populates_est_price(tmp_path, capsys):
 
     # the board line carries a real EST$ figure, not just the header
     assert "est $" in out
-    # the bias table is the evidence the calibration worked, not just ran
-    assert "bias against observed prices" in out
+    # the MY$-band table is the evidence the calibration worked, not just
+    # ran (relabelled from "bias against observed prices" - see
+    # tests/test_anchor_warning.py)
+    assert "model minus price paid, grouped by the model's own MY$" in out
 
     with open(path) as fh:
         lines = fh.read().splitlines()
