@@ -192,6 +192,9 @@ Unmatched players are reported loudly. Add any fixes to `identity/aliases.yaml`.
   needs the same pre-registered measurement the 2025 curves went through (NEXT.md, "THE
   FOLLOW-UP RAN"). Only another season adds power here: 2025 is exhausted.
 
+A rebuild also moves the curves' top anchors, which is the only real fix for a player the
+top-anchor check (step 7) lists as `PAST`.
+
 If the curves change, pass the new file to every `--curves`, including
 `ops/run_alert.sh`'s `--curves` line, and refit the market model on the new curves (step 12).
 
@@ -217,6 +220,14 @@ for `value`, drop `--byes` (`value` doesn't take it) and swap the two output fla
 
 How to read it (NEXT.md, the 2026 holdout result): **MY$ for round-one targets, EST$ for
 the $4 to $25 range, MY$ again at $1 to $3.** EST$ is a floor at the very top.
+
+Every `--curves` run also prints a **top-anchor check** (since 2026-12-16). A
+`PROJECTIONS NEAR A CURVE'S TOP ANCHOR` block lists each player whose per-game mean is
+within 10% of, or past, the end of a calibration curve (the rule is
+`sffl.pool.top_anchor_flags`). A `PAST` row is understated: the curve pays the anchor's
+value and no more. Read those players' MY$ and EST$ as floors, and treat a skill player
+listed `PAST` as a reason to do step 6. On the 2026 board it lists 15 players, 12 of them
+Team QBs, and 2 Team QBs are past.
 
 ### 8. Silent-auction table
 

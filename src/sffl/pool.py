@@ -158,6 +158,108 @@ def _band_direction(table):
     return sign or 1
 
 
+# How close to a curve's top anchor counts as "near" - see `top_anchor_flags`.
+ANCHOR_NEAR_FRACTION = 0.10
+
+
+class AnchorFlag(object):
+    """One (player, stat) whose per-game mean is near or past a curve's top anchor."""
+
+    __slots__ = ("name", "team", "pos", "stat", "mean", "anchor", "past")
+
+    def __init__(self, name, team, pos, stat, mean, anchor, past):
+        self.name = name
+        self.team = team
+        self.pos = pos
+        self.stat = stat
+        self.mean = mean
+        self.anchor = anchor
+        self.past = past
+
+    @property
+    def share(self):
+        """The mean as a share of the anchor, oriented so that >1.0 is past it.
+
+        For an ascending stat that is mean / anchor (a 104-yard back against
+        a 93.8 anchor is 1.11). For def_pa/def_ya, where fewer allowed is
+        better, it is anchor / mean (a defense allowing 16.0 against an 18.2
+        anchor is 1.14). Either way 0.90 is the edge of "near".
+        """
+        if self.mean <= 0:
+            return float("inf")
+        if self.stat in ("def_pa", "def_ya"):
+            return self.anchor / self.mean
+        return self.mean / self.anchor
+
+
+def top_anchor_flags(lg, pool, curves, near=ANCHOR_NEAR_FRACTION):
+    """Every (player, stat) whose projection is near or past a curve's top anchor.
+
+    WHY. `score_season_calibrated` reads banded stats off the curves through
+    `calibrate.expected_points`, which CLAMPS outside the curve's span: a
+    per-game mean above the highest anchor is paid exactly the anchor's value,
+    however far above it sits. Nothing said so. The 08-28 audit measured the
+    cost: a 100 rush-yd/game back would be paid ~3.18/game for rushing yards
+    against a true ~4.2, about 17 season points and ~$13 on the #1 RB, with no
+    message. This makes the margin visible before it is spent.
+
+    THE RULE, fixed before any 2026 player was checked against it:
+
+    - Only the stats `score_season_calibrated` actually reads off a curve are
+      checked: the five always-banded stats, plus def_pa/def_ya for a DST,
+      and only where the curve exists and the player's position is in
+      `STAT_POSITIONS[stat]`. The same gate, so the warning can never be about
+      a lookup the scoring path does not make.
+    - The TOP anchor is the end of the curve where production is best, read
+      from the band table's own direction (`_band_direction`), the same way
+      the in-season envelope reads it. For the five ascending stats it is the
+      highest-mean anchor (`curve[-1]`); for def_pa/def_ya, where fewer
+      allowed scores more, it is the lowest-mean anchor (`curve[0]`). Those
+      are exactly the two points `expected_points` clamps to at that end.
+    - PAST: the mean is beyond the top anchor (ascending: mean > anchor;
+      descending: mean < anchor). The clamp is in force and the stat's points
+      are capped at the anchor's value.
+    - NEAR: not past, but within `near` (10%) of it, measured as a share of
+      the anchor: ascending mean >= anchor * (1 - near); descending mean <=
+      anchor * (1 + near). The audit's own threshold ("within ~10%"): the
+      2026 board's margin on the top RB was ~10% (85.1 against 93.8) and
+      one stronger projection closes it.
+
+    Out of scope, on purpose: the BOTTOM anchor. Below it the clamp overpays
+    a weak player (pays the lowest anchor's value), which can only lift a
+    player who is not on the board's top end; the audit's hole is the top.
+
+    Returns a list of `AnchorFlag`, in pool order. Players with no games are
+    skipped, as `score_season_calibrated` scores them zero without a lookup.
+    """
+    flags = []
+    if not curves:
+        return flags
+    for player in pool:
+        if not player.games:
+            continue
+        applicable = _ALWAYS_BANDED
+        if player.pos == "DST":
+            applicable = _ALWAYS_BANDED + ("def_pa", "def_ya")
+        for stat in applicable:
+            curve = curves.get(stat)
+            if not curve or player.pos not in STAT_POSITIONS[stat]:
+                continue
+            mean = player.stats.get(stat, 0.0) / player.games
+            if _band_direction(lg.bands[stat]) > 0:
+                anchor = curve[-1][0]
+                past = mean > anchor
+                is_near = mean >= anchor * (1.0 - near)
+            else:
+                anchor = curve[0][0]
+                past = mean < anchor
+                is_near = mean <= anchor * (1.0 + near)
+            if past or is_near:
+                flags.append(AnchorFlag(player.name, player.team, player.pos,
+                                        stat, mean, anchor, past))
+    return flags
+
+
 def _monotone_envelope(curve, direction):
     """`curve`'s `(mean, expected)` anchors, coerced to move only one way as
     `mean` rises.

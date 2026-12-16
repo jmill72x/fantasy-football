@@ -437,6 +437,49 @@ def _banner(title, body):
     print("")
 
 
+def _warn_top_anchors(lg, pool, curves, curves_path):
+    """Say which projections sit near or past a calibration curve's top anchor.
+
+    The rule is `sffl.pool.top_anchor_flags`'s docstring. Past the top anchor
+    `expected_points` pays the anchor's value and no more, so a board built
+    from a stronger projection than the curves ever saw is understated with
+    no error anywhere (08-28 audit: ~$13 on a 100-yd/game RB). Printed on
+    every curves run, a clean pass included, so a run that says nothing has
+    not been checked. Returns the flags.
+    """
+    from sffl.pool import ANCHOR_NEAR_FRACTION, top_anchor_flags
+    flags = top_anchor_flags(lg, pool, curves)
+    pct = int(round(ANCHOR_NEAR_FRACTION * 100))
+    source = os.path.basename(curves_path)
+    if not flags:
+        print("  curve top-anchor check (%s): no projection within %d%% of "
+              "a curve's top anchor\n" % (source, pct))
+        return flags
+    players = len(set((f.name, f.team, f.pos) for f in flags))
+    past = len(set((f.name, f.team, f.pos) for f in flags if f.past))
+    _banner(
+        "PROJECTIONS NEAR A CURVE'S TOP ANCHOR",
+        "%d player(s) have a projected per-game mean within %d%% of, or "
+        "beyond, the top anchor of a calibration curve in %s (%d of them "
+        "beyond it). Beyond the top anchor the curve pays the anchor's value "
+        "and nothing more, so a PAST row's season points, MY$ and EST$ are "
+        "understated by whatever the league's bands would pay past that "
+        "point. A NEAR row is still inside the curve, but a slightly "
+        "stronger projection would be capped the same way, silently. The "
+        "remedy is curves built from data that reaches that far (runbook "
+        "step 6), not a hand adjustment."
+        % (players, pct, source, past))
+    print("  %-24s %-4s %-4s %-9s %9s %9s %7s %s"
+          % ("player", "team", "pos", "stat", "mean/gm", "anchor",
+             "share", "status"))
+    for f in sorted(flags, key=lambda f: (-f.share, f.name, f.stat)):
+        print("  %-24s %-4s %-4s %-9s %9.1f %9.1f %6.0f%% %s"
+              % (f.name[:24], f.team, f.pos, f.stat, f.mean, f.anchor,
+                 f.share * 100, "PAST" if f.past else "NEAR"))
+    print("")
+    return flags
+
+
 def _season_mismatches(lg, args, year=None, day=None, week1=None):
     """The season-bound values this run uses that are not for its season.
 
@@ -532,6 +575,7 @@ def _value_pool(lg, args):
         for p in pool:
             p.stats["_season_points"] = score_season_calibrated(lg, p, curves)
         pool.sort(key=lambda p: -p.stats["_season_points"])
+        _warn_top_anchors(lg, pool, curves, args.curves)
 
     market = None
     if getattr(args, "market", None):
@@ -591,9 +635,10 @@ def _value_pool(lg, args):
         total_prices = prices.total_rows
         for r in reports:
             unmatched = total_prices - r["n"]
-            print("  %-10s n=%d of %d prices (%d unmatched)  mae=$%.2f rmse=$%.2f top10_mae=$%.2f"
+            print("  %-10s n=%d of %d prices (%d unmatched)  mae=$%.2f rmse=$%.2f "
+                  "top10_mae=$%.2f top10_bias=$%+.2f"
                   % (r["policy"], r["n"], total_prices, unmatched,
-                     r["mae"], r["rmse"], r["top10_mae"]))
+                     r["mae"], r["rmse"], r["top10_mae"], r["top10_bias"]))
         print("  chosen: %s\n" % policy)
 
         chosen_report = [r for r in reports if r["policy"] == policy][0]
@@ -837,16 +882,34 @@ def cmd_value(args):
         # mixing them into this table would measure a different, easier
         # population than the one the fit's bias is evidence about and
         # flatter the $1-2 band's reported bias.
-        print("\nbias against observed prices, by model dollar band "
-              "(excludes flat-priced K/DST, matching the fitted population):")
-        print("  %-10s %4s %9s %9s %9s" % ("band", "n", "MY$ bias", "EST$ bias", "actual"))
+        #
+        # LABELLED, NOT A BIAS (08-28 audit). This table used to be headed
+        # "bias against observed prices, by model dollar band" with a
+        # "MY$ bias" column, and on year-matched 2026 data it printed about
+        # +$12 at $30+ two screens below a fit whose top-10-by-price bias is
+        # about +$4. Grouping by the model's OWN dollars selects the players
+        # the model rates highest, the over-rated ones included, so the top
+        # band reads high by selection (grouping by price paid reads low the
+        # same way). And MY$ is worth against replacement, not a price
+        # forecast, so MY$ minus paid is the board's disagreement with the
+        # room, not an error. Pairing 2025 prices with 2026 projections and
+        # fitting a curve to remove a number like this is the 2026 phantom
+        # bias. The table stays (EST$-paid by band is the price curve's
+        # calibration check, and the MY$ gap is the edge the board looks
+        # for), but it is headed for what it is, prints the fit's own
+        # price-ranked figure beside it, and says why the two differ.
+        print("\nmodel minus price paid, grouped by the model's own MY$ - "
+              "NOT a bias to correct (excludes flat-priced K/DST, matching "
+              "the fitted population):")
+        print("  %-10s %4s %9s %9s %9s"
+              % ("MY$ band", "n", "MY$-paid", "EST$-paid", "avg paid"))
         bands = [(30, 1e9, "$30+"), (20, 30, "$20-30"), (10, 20, "$10-20"),
                  (5, 10, "$5-10"), (2, 5, "$2-5"), (0, 2, "$1-2")]
+        joined = [p for p in pool
+                  if normalize_name(p.name) in prices
+                  and _pool_of(p.pos) not in lg.flat_priced_pools]
         for lo, hi, label in bands:
-            rows = [p for p in pool
-                    if normalize_name(p.name) in prices
-                    and _pool_of(p.pos) not in lg.flat_priced_pools
-                    and lo <= p.stats["_dollars"] < hi]
+            rows = [p for p in joined if lo <= p.stats["_dollars"] < hi]
             if not rows:
                 continue
             actual = [prices[normalize_name(p.name)] for p in rows]
@@ -856,6 +919,27 @@ def cmd_value(args):
                 - sum(actual) / len(actual)
             print("  %-10s %4d %+9.1f %+9.1f %9.1f"
                   % (label, len(rows), mybias, estbias, sum(actual) / len(actual)))
+        top = sorted(joined, key=lambda p: -prices[normalize_name(p.name)])[:10]
+        if top:
+            paid = sum(prices[normalize_name(p.name)] for p in top) / len(top)
+            print("  %-10s %4d %+9.1f %+9.1f %9.1f   <- the fit's measure"
+                  % ("top10 paid", len(top),
+                     sum(p.stats["_dollars"] for p in top) / len(top) - paid,
+                     sum(p.stats["_est_price"] for p in top) / len(top) - paid,
+                     paid))
+        for line in textwrap.wrap(
+                "Read before acting on this table. Grouping by MY$ picks the "
+                "players the model rates highest, the over-rated ones "
+                "included, so the top band reads high by selection, and "
+                "grouping by price paid leans the other way. The policy fit "
+                "is judged on the 'top10 paid' row (top10_bias in the fit "
+                "report above). MY$ is worth against replacement, "
+                "not a price forecast, so MY$-paid is where the board "
+                "disagrees with the room. EST$-paid near zero in every band "
+                "is the price curve's calibration check. Never fit anything "
+                "to zero the $30+ row: that is the 2026 phantom-bias mistake "
+                "(NEXT.md, 'THE YEAR'S LESSONS').", 74):
+            print("  " + line)
     elif curve is not None:
         # curve came from --market, not a fit against this run's own
         # --prices, so there is nothing observed to measure bias against.
@@ -1069,6 +1153,7 @@ def cmd_fit_market(args):
         for p in pool:
             p.stats["_season_points"] = score_season_calibrated(lg, p, curves)
         pool.sort(key=lambda p: -p.stats["_season_points"])
+        _warn_top_anchors(lg, pool, curves, args.curves)
 
     # season=args.year is what makes this refuse every cross-season
     # combination it can detect - the TQB map's season and the prices file's

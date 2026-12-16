@@ -22,7 +22,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1418` passed
+- full_suite: `1430` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -113,6 +113,43 @@ a live CBS session (Jeff's OK for the browser): for a sample of players (the nin
 and some of each position, the 3 kicker rows above among them), compare each week's
 played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design spec's
 "Method, proven" fetch).
+
+## SILENT-WRONG-BOARD HOLES 2026-12-16: staged on `john/anchor-warn-1216` (board 34d638b3)
+
+Item 4 of the 12-15 off-season plan. Worktree `~/Projects/.worktrees/ff-anchor-warn`, off
+`d3a0e0d`. Closes two of the three holes in "AUCTION-PATH AUDIT (2026-08-28)" below.
+
+- **Top-anchor warning.** `sffl.pool.top_anchor_flags` (the rule is in its docstring,
+  written before any 2026 player was checked) and `cli._warn_top_anchors`, called wherever
+  the auction path scores through `--curves`: `_value_pool` (so `value`, `render`, `plan`,
+  `score-auction`) and `fit-market`. A (player, stat) is flagged when the stat is one
+  `score_season_calibrated` reads off a curve (same gate), and its per-game mean is within
+  10% of the curve's TOP anchor (`ANCHOR_NEAR_FRACTION`), or past it. The top anchor is the
+  best-production end, taken from the band table's direction: the last anchor for the five
+  ascending stats, the first for def_pa/def_ya. `PAST` is the clamp in force. A clean run
+  prints one line saying it checked. The bottom anchor is out of scope (its clamp overpays
+  weak players only).
+- **2026 board, aggregate:** 15 of 543 pool rows flagged (22 player-stat lines): 12 Team QB
+  units (pass_yds and pass_cmp; 2 of them past the anchor on one stat each), 1 RB (rush_yds), 2 WRs (rec_ct,
+  rec_yds). No FLEX player is past. Same picture as the audit (TQB on the anchor, top FLEX
+  ~10% short).
+- **The MY$-band table, relabelled, not dropped or re-keyed.** Now headed "model minus
+  price paid, grouped by the model's own MY$ - NOT a bias to correct", columns `MY$-paid`
+  and `EST$-paid`, plus a `top10 paid` row (the fit's own measure, equal to the fit
+  report's `top10_bias`, which the policy lines now print too) and a printed caveat. On
+  2026: $30+ MY$-paid +12.1 beside top10-paid +4.1. Why not drop it: EST$-paid by band is
+  the price curve's calibration check (EST$ is a function of MY$, so this groups by the
+  forecast). Why not group by price paid instead: that leans the other way by the same
+  selection, so it would swap one misreadable number for another.
+- **Tests:** `tests/test_anchor_warning.py` (12): rule boundaries both directions, the
+  audit's 100-yd example (flagged, and `expected_points` really pays the anchor), the gate,
+  the CLI warning on `value` and `fit-market`, the clean-run line, the relabelled table,
+  and the top10-paid row matching `top10_bias`. `test_cli_value`'s table assertion follows
+  the new heading. Red check: against `d3a0e0d` (stubbed names), 9 fail. Full suite 1405
+  passed.
+- **Still open: the independent review** of the `choose_policy`/`top10_cost` change (Ultron
+  or Jeff, not code). What it needs to look at is listed under "REFIT ON THE 2026 PRICES"
+  below (the "has NOT had an independent review" bullet).
 
 ## SANDBOX TEMP 2026-12-06: staged on `john/sandbox-tmp` (board 6fe55c9e)
 
@@ -2492,7 +2529,19 @@ present and tie-free). **Do not re-point those assertions at the live file.**
 - **`market.py`'s tail-reweighting note is answered: do not adopt it.** It was tuned to
   remove the artifact.
 - The `choose_policy` change is a value-engine change and has NOT had an independent
-  review - it was written, tested and merged in one session.
+  review - it was written, tested and merged in one session. Still true on 2026-12-16; it
+  is for Ultron or Jeff, not code. A review needs to look at: (1) `fit.top10_cost`
+  (mae + |bias|) and why bias is charged twice, against a plain mae or an rmse rule;
+  (2) that the top-10 set is chosen BY PRICE, so policies cannot reshuffle their own
+  scoring set, and whether 10 is too few (one player moves the bias ~10%);
+  (3) `choose_policy`'s tie-break on overall mae and its mutate-the-pool side effect (the
+  pool keeps the second policy's numbers; `_value_pool` reruns the chosen one);
+  (4) the pinned figures in `tests/test_fit.py` (starter 10.0638 / +5.1042, draftable
+  9.0782 / -9.0782) against a rerun on the real 2026 extract and the current curves (the
+  live run on 12-16 prints starter top10 mae $9.16, bias +$4.10, the facts block's
+  `market_top10_*`), and the ratio test the decision rests on;
+  (5) the latent gaming hole (no spread or ordering term), before any third policy joins
+  `POLICIES`; (6) that `market/2026.yaml` was fitted under the policy this rule picks.
 
 ## THE YEAR'S LESSONS, BAKED IN (2026-08-27)
 
@@ -2703,9 +2752,11 @@ scoring-band boundary above an anchor. Realistic trigger is a **100+ rush-yd/gam
 projection** (a 1,700-yard season, which vendors do project) — clamp 3.18/gm against a
 true ~4.2/gm, i.e. **~17 season points ~ $13 understated on the #1 RB, silently.** Today's
 margin is 15 yd/game and nothing warns when it erodes. TQB is already sitting on the
-anchor (LAR 104%, CIN 101%). **Add a warning when any projection comes within ~10% of a
-curve's top anchor.** (The in-season path solved the same problem differently — see
-`_monotone_envelope` in `pool.py` — but `score_season_calibrated` still clamps.)
+anchor (LAR 104%, CIN 101%). **Warning added 2026-12-16** (`john/anchor-warn-1216`, see
+"SILENT-WRONG-BOARD HOLES" at the top): every `--curves` auction run lists projections
+within 10% of, or past, a curve's top anchor. `score_season_calibrated` still clamps;
+the warning makes the clamp visible, and new curves (runbook step 6) are the fix. The
+in-season path solved the same problem differently (`_monotone_envelope` in `pool.py`).
 
 ### `fit.top10_cost` is sound — but its tests pin a fabricated number
 
@@ -2789,4 +2840,6 @@ MODEL DOLLARS — the same selection geometry that produced the phantom bias —
 year-matched 2026 data it still prints **+$12.7 at $30+**, two screens below a fit whose
 top-10-by-price bias is +$5.10. No caveat is printed. **A future session could re-fit
 something to remove that number and repeat the 2026 mistake with year-matching intact.**
-Either print the caveat or drop the table.
+**Relabelled 2026-12-16** (`john/anchor-warn-1216`): the table is now headed as model minus
+paid grouped by MY$, "NOT a bias to correct", prints the fit's own top-10-by-price row
+beside it and a caveat saying why the two differ.
