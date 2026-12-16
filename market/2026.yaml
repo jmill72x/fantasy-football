@@ -3,6 +3,16 @@ curve:
   b: 0.6511171620237226
 diagnostics:
   mae: 4.4154
+  team_qb:
+    flex_mae: 4.6169
+    flex_n: 109
+    median: 5.3795
+    n_high: 10
+    n_high_over: 8
+    n_low: 10
+    n_low_under: 6
+    tqb_mae: 7.7886
+    tqb_n: 21
   top10_bias: 4.1025
   top10_mae: 9.1609
 evidence:
@@ -18,6 +28,6 @@ evidence:
   projections_year_source: projections file path
   set: null
   tqb_starters: identity/tqb-2026-starters.yaml
-fitted_on: '2026-08-30'
+fitted_on: '2026-12-16'
 policy: starter
 season: 2026

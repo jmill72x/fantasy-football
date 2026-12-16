@@ -17,12 +17,13 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - market_mae: `4.4154`
 - market_top10_mae: `9.1609`
 - market_top10_bias: `4.1025`
+- market_team_qb: `21` units, MY$ mae `7.7886`
 - isotonic_stats: `pass_cmp`, `rec_ct`, `rec_yds`, `rush_yds`
 - interpolated_stats: `def_pa`, `def_ya`, `pass_yds`
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1453` passed
+- full_suite: `1462` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -60,7 +61,80 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## BID GUIDE 2026-12-16: staged on `john/bid-guide-1216` (board 34d638b3)
+## TEAM QB DOLLARS 2026-12-16: staged on `john/tqb-dollars-1216` (board 34d638b3)
+
+Item 5 of the 12-15 off-season plan. Worktree `~/Projects/.worktrees/ff-tqb`, off
+`0e4c2c8`. Both tests and what counts as a fix were written before either ran:
+`docs/superpowers/specs/2026-12-16-tqb-dollars-test.md`. Per-unit tables are in John's
+private notes (`~/.local/state/jarvis/reports/fantasy-tqb-2026-12-16.txt`); below is
+aggregate only. **Result: no fix passed; the caveat stays, and now prints on the 2027
+board too.**
+
+- **Test A, the rushing-QB claim, on the 2026 game logs (weeks 1-14, 32 units, 13 games
+  each; out of sample for `calibration/2025.yaml`):** the board's scoring
+  (`score_season_calibrated`) does NOT under-score rushing units. The 8 units with the
+  most rushing yards a game (21.5 to 43.2) miss their real engine points by -0.15 a game
+  against -0.06 for the other 24 (diff -0.09, 3 of 8 above the rest's median): the claim
+  fails. On the rushing part alone the diff is 0.00. It holds only for `score_season`
+  (diff +0.65, 7 of 8), the no-curves path open question 4 was written about, which the
+  board doesn't use. So rushing units sit at the $1 floor because their projected points
+  are below replacement (240.9), not because of averaging. 2025's game logs hold only 4
+  Team QB units, too few for the 8-unit groups, so 2025 was not run.
+- **The anchor finding, related:** the warning flags 12 Team QB units (CIN and LAR past).
+  11 were priced in 2026: MY$ was above the price on 9, below on 1, equal on 1 (a $1
+  unit). They are the over-priced end of the spread, and the clamp holds them DOWN: on the
+  game logs the 8 top passing units scored +0.28 points a game more than the board says
+  against the rest (7 of 8; under the 0.5 threshold), about $3.6 a unit a season at the
+  board's $0.7493 a point. So the clamp narrows the spread a little; it is not its cause,
+  and new curves that reach further (runbook step 6) will widen Team QB MY$ unless
+  something else changes. The runbook says so.
+- **Test B, the spread, with two years of prices.** The room: 2025, 21 units, $173 in
+  all, top $31, sd $10.46, 13 at $1-3; 2026, 21 units, $132, top $32, sd $7.47, 10 at $1-3.
+  The ladder moved between years (2025 was top-heavier), which weakens any ladder test.
+  On the 21 priced 2026 units (error = column minus paid):
+
+  | column | mae | bias | rmse |
+  |---|---|---|---|
+  | MY$, production board | $7.79 | +$3.62 | $11.40 |
+  | MY$, 08-27 holdout board | $7.55 | +$2.74 | $11.02 |
+  | EST$, holdout (out of sample) | **$6.59** | +$3.25 | $8.78 |
+  | EST$, `market/2026.yaml` (in-sample) | $7.01 | +$3.86 | $9.60 |
+  | BID, holdout | $7.71 | +$3.52 | $11.11 |
+  | L: 2025 ladder by board rank (out of sample) | $7.10 | +$1.95 | $9.96 |
+  | 2026 ladder by board rank (in-sample) | $5.14 | $0.00 | $7.65 |
+
+  **L fails the fix rule:** $0.69 under MY$ (needed $1.50), $0.51 over EST$, closer than
+  MY$ on 7 of 21 (9 ties) and than EST$ on 10 of 21. Even the room's own 2026 ladder,
+  in-sample, misses by $5.14, so most of the miss is ORDER: the room ranks Team QBs
+  differently from the board, which no price-by-rank rule can fix. The spread is real and
+  repeats on the current board (corr(MY$, MY$ - paid) 0.779; price on MY$ slope 0.27,
+  in-sample; 0.41 on holdout EST$), and Team QB is over-priced as a pool (bias +$3.62 a
+  unit). Of the 9 units at the MY$ floor, 5 went for more and 4 for exactly $1 (the 08-27
+  "nine of nine" was on the pre-isotonic board).
+- **The change: the caveat prints on the board that gets drafted from.** A `--market`
+  board has no prices, so Key & Intel's `Team QB` item said only "not quoted", on exactly
+  the 2027 board. `fit-market` now stores the caveat's figures in the model,
+  `diagnostics.team_qb` (`sffl.render.intel.team_qb_record`: units, MY$ mae for Team QB
+  and the skill pool, and the median split), and the page quotes that record, labelled
+  "on the 2026 prices", when the run has no Team QB prices of its own. `market/2026.yaml`
+  was refit with `fit-market --force` on the same evidence: curve, policy, mae and top-10
+  numbers identical, `fitted_on` now 2026-12-16, plus the `team_qb` block (21 units, MY$
+  mae $7.7886, skill pool $4.6169 on 109, split at $5.38: 6 of 10 below went for more, 8
+  of 10 above for less). Key & Intel rows unchanged: 42 of 45 on a 2026 `--market`
+  render, 44 of 45 on a `--year 2027` one (the same as `0e4c2c8`).
+- **Not changed:** `choose_policy` and the policy rule (review 2d9fd9a5), the BID rule, any
+  dollar on the board.
+- **Tests:** 9 new: 7 in `tests/test_render_intel.py` (the record's arithmetic, none
+  without a priced unit, no split under 4 units, the applied-model text, no record still
+  says "not quoted", a run's own prices win, a record without a split degrades), 2 in
+  `tests/test_cli_fit_market.py` (fit-market writes the record; none when no Team QB is
+  priced); `test_docs_match_artifacts` checks the new `market_team_qb` line. Red check
+  against `0e4c2c8`: 6 fail. Full suite 1462 passed.
+- **Next:** August 2027, runbook step 12.3: rerun Test B with 2025 and 2026 as the ladder
+  and the 2027 prices as the test. After any curves rebuild (step 6), compare the refit's
+  `team_qb.tqb_mae` with $7.79.
+
+## BID GUIDE 2026-12-16: in `main` as `0e4c2c8` (board 34d638b3)
 
 Item 3 of the 12-15 off-season plan: the board says which dollar column to bid from.
 Worktree `~/Projects/.worktrees/ff-bid-guide`, off `2fdb38d`. The rule and the ranges were
@@ -2271,23 +2345,14 @@ a small negative on a handful of players. Fix it with the 2026 rules pass, not t
    a season. Pinned by a characterization test. Needs a threshold-aware curve.
 3. Which subscription to buy. Draft Sharks and Footballguys both export per-stat
    projections and are already ingested. See `docs/research/2026-service-evaluation.md`.
-4. **TQB is the worst-fitting pool** — mae $8.98, 1.4x FLEX's $6.28 — and the second most
-   expensive pool on the board after FLEX. **Do not treat that mae as a model-quality
-   score until its two components are separated; a reviewer already did the separation
-   once, so don't re-derive it:**
-   - The residuals are **structured, not random noise.** Rushing-QB franchises are
-     under-priced (BAL −$28, WAS −$27, PHI −$18); pocket-passer franchises are
-     over-priced (DAL +$21, CIN +$17, MIN +$16). WAS is the sharpest case: it averages
-     45.8 rush yd/gm, under the scoring bands' 50-yard floor, so season-averaging
-     (`score_season`'s known bias — see `src/sffl/pool.py:14-33`) scores that production
-     as zero every week it doesn't clear 50 on its own.
-   - The remainder is **irreducible by construction**, not a modeling gap to close: the
-     fit asks a 2026 point projection to explain a 2025 price for an entity — a Team QB
-     unit — whose actual quarterback turns over wholesale between those two years far
-     more often than any skill player's roster spot does.
-   - Until someone separates "how much of $8.98 is the rushing-QB averaging bias" from
-     "how much is un-fixable year-over-year turnover," TQB's mae is not comparable to
-     FLEX's on the same terms.
+4. **TQB is the worst-fitting pool. ANSWERED 2026-12-16** ("TEAM QB DOLLARS" at the top).
+   The text here once blamed rushing-QB averaging under the 50-yard band and
+   year-over-year turnover, on the mismatched 2025-prices fit ($8.98). Both are gone: the
+   fit is year-matched now, and on the 2026 game logs the calibrated scoring does not
+   under-score rushing units (the bias is real only in `score_season`, which the board
+   doesn't use). What remains: MY$ spreads Team QB wider than the room pays, and the room
+   orders the units differently from the board. No out-of-sample rule beat MY$ and EST$,
+   so the Key & Intel caveat stays, and the market model now carries it to the 2027 board.
 5. **The fixture cannot witness an in-season page.** `tests/fixtures/cbs_weekly_rbwrte.txt`
    was captured 12 days before kickoff, in a week with no byes, no injury designations,
    and no rows owned by other managers. Verified on the real parser: a manager's 2-letter
@@ -2567,9 +2632,9 @@ present and tie-free). **Do not re-point those assertions at the live file.**
 
 ### Still open
 
-- **TQB residuals**: is the rushing-QB/pocket-passer shape (`intel.TQB_UNDERPRICED` /
-  `TQB_OVERPRICED`, still hardcoded from the 2025 analysis) real, or was it one year of
-  noise? Now testable year-matched, and the constants should be re-derived or dropped.
+- **TQB residuals**: answered. The constants were dropped 08-27 (item 4 of "THE YEAR'S
+  LESSONS"), and the two-year test on 2026-12-16 ("TEAM QB DOLLARS") found the shape is
+  spread plus order, not quarterback style.
 - **`market.py`'s tail-reweighting note is answered: do not adopt it.** It was tuned to
   remove the artifact.
 - The `choose_policy` change is a value-engine change and has NOT had an independent

@@ -351,6 +351,101 @@ def test_the_team_qb_paragraph_degrades_instead_of_inventing_a_shape():
 
 
 # --------------------------------------------------------------------------
+# The Team QB caveat on an APPLIED-model board (off-season item 5, 2026-12-16).
+#
+# The 2027 board is priced with `--market market/2026.yaml` and no prices, so
+# the caveat above, measured from the run's own prices, printed nothing but
+# "not quoted" on exactly the board that gets drafted from. `fit-market` now
+# records the Team QB miss beside the curve it fits, and the page quotes that
+# record, labelled with the season it was measured on.
+# --------------------------------------------------------------------------
+
+TQB_RECORD = {"tqb_n": 21, "tqb_mae": 7.7929, "flex_n": 109, "flex_mae": 4.1,
+              "median": 5.4, "n_low": 10, "n_low_under": 6,
+              "n_high": 10, "n_high_over": 8}
+
+
+def _model_with(record, season=2026):
+    diagnostics = {"mae": 4.4154}
+    if record is not None:
+        diagnostics["team_qb"] = record
+    return MarketModel(season=season, fitted_on="2026-08-30",
+                       curve=(2.0285, 0.6511), policy="starter",
+                       evidence={"observations": 130},
+                       diagnostics=diagnostics)
+
+
+def test_team_qb_record_measures_both_pools_and_the_split():
+    pool = _tqb([1.0, 1.0, 1.0, 20.0, 30.0, 40.0]) + [
+        player("RB 1", "RB", 30.0), player("K 1", "K", 1.0)]
+    prices = {"tqb 0": 5.0, "tqb 1": 5.0, "tqb 2": 5.0,
+              "tqb 3": 2.0, "tqb 4": 2.0, "tqb 5": 2.0,
+              "rb 1": 26.0, "k 1": 1.0}
+    rec = intel.team_qb_record(pool, prices)
+    # |1-5| x3, |20-2|, |30-2|, |40-2| -> 96 / 6
+    assert rec["tqb_n"] == 6 and rec["tqb_mae"] == 16.0
+    assert rec["flex_n"] == 1 and rec["flex_mae"] == 4.0
+    assert rec["median"] == 10.5
+    assert (rec["n_low"], rec["n_low_under"]) == (3, 3)
+    assert (rec["n_high"], rec["n_high_over"]) == (3, 3)
+
+
+def test_team_qb_record_is_none_without_a_priced_unit():
+    assert intel.team_qb_record([player("RB 1", "RB", 30.0)],
+                                {"rb 1": 26.0}) is None
+
+
+def test_team_qb_record_keeps_the_miss_when_there_are_too_few_for_a_split():
+    rec = intel.team_qb_record(_tqb([1.0, 40.0]), {"tqb 0": 5.0, "tqb 1": 2.0})
+    assert rec["tqb_n"] == 2 and rec["tqb_mae"] == 21.0
+    assert "flex_n" not in rec and "median" not in rec
+
+
+def test_an_applied_model_carries_its_team_qb_record_onto_the_page(tmp_path):
+    m = _model_with(TQB_RECORD)
+    f = intel.gather(LG, rows(), curve=m.curve, market=m,
+                     bids_path=str(tmp_path / "absent.csv"))
+    text = dict(intel._model_weakness(f)[1])["Team QB"]
+    assert "2026 prices" in text
+    assert "$7.79" in text and "n=21" in text
+    assert "$4.10" in text and "n=109" in text
+    assert "of 10 units under $5.40, 6 went for more" in text
+    assert "of 10 above, 8 for less" in text
+    assert "WIDER" in text
+    assert "not quoted" not in text and "too few" not in text
+
+
+def test_an_applied_model_with_no_team_qb_record_still_says_not_quoted(tmp_path):
+    m = _model_with(None)
+    f = intel.gather(LG, rows(), curve=m.curve, market=m,
+                     bids_path=str(tmp_path / "absent.csv"))
+    text = dict(intel._model_weakness(f)[1])["Team QB"]
+    assert "not quoted" in text
+    assert "WIDER" not in text
+
+
+def test_a_runs_own_prices_win_over_a_models_record(tmp_path):
+    m = _model_with(TQB_RECORD)
+    pool = _tqb([1.0, 1.0, 1.0, 20.0, 30.0, 40.0])
+    prices = {"tqb 0": 5.0, "tqb 1": 5.0, "tqb 2": 5.0,
+              "tqb 3": 2.0, "tqb 4": 2.0, "tqb 5": 2.0}
+    f = intel.gather(LG, rows(), pool=pool, prices=prices, curve=m.curve,
+                     market=m, bids_path=str(tmp_path / "absent.csv"))
+    text = dict(intel._model_weakness(f)[1])["Team QB"]
+    assert "2026 prices" not in text and "$7.79" not in text
+    assert "below $10.50" in text
+
+
+def test_a_record_with_no_split_degrades_like_a_run_with_too_few_units(tmp_path):
+    m = _model_with({"tqb_n": 2, "tqb_mae": 21.0})
+    f = intel.gather(LG, rows(), curve=m.curve, market=m,
+                     bids_path=str(tmp_path / "absent.csv"))
+    text = dict(intel._model_weakness(f)[1])["Team QB"]
+    assert "too few Team QB units" in text
+    assert "WIDER" not in text
+
+
+# --------------------------------------------------------------------------
 # Which market model priced EST$, and from which season (Task 6, Part 2).
 #
 # A fit-in-process curve and an applied persisted model produce the exact

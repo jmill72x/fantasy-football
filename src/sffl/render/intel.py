@@ -93,6 +93,14 @@ CALIBRATION_PLAYER_WEEKS_INTERPOLATED = 777
 # others past $40 while the room pays a much narrower band. That is derivable
 # from the run, so `_tqb_dispersion` derives it and nothing here is frozen.
 #
+# RE-TESTED 2026-12-16 (off-season item 5, NEXT.md "TEAM QB DOLLARS"), on the
+# board as it is now (isotonic curves): corr 0.779, and 5 of the 9 floor units
+# went for more, the other 4 for exactly $1. On the 2026 game logs the curves
+# score rushing units no worse than the rest, so the 50-yard averaging story
+# is dead for the board too (it holds only for `pool.score_season`, which the
+# board does not use). No price rule beat MY$ and EST$ out of sample, so the
+# caveat stays; `team_qb_record` carries it onto applied-model boards.
+#
 # The general lesson, learned twice in one week (see also market.py): a
 # coherent causal story fitted to a pattern a duller explanation covers better.
 
@@ -184,6 +192,11 @@ class IntelFacts(object):
     # {"median","n_low","n_low_under","n_high","n_high_over"} - see
     # `_tqb_dispersion`. None when too few Team QB units carry a price.
     tqb_dispersion = None  # type: Optional[Dict[str, float]]
+    # The season whose prices the Team QB figures above were measured on, when
+    # they came from an applied market model's record (`team_qb_record`, kept
+    # by `sffl fit-market`) rather than from this run's own prices. None when
+    # the run measured them itself, or measured nothing.
+    tqb_record_season: Optional[int] = None
     # Flat-priced pools measured against what was really paid for them:
     # {"n", "max_price", "n_at_flat", "kickers", "kickers_at_flat"}
     flat_obs: Optional[Dict[str, float]] = None
@@ -237,6 +250,52 @@ def _tqb_dispersion(pool, prices):
         "n_high": len(high),
         "n_high_over": sum(1 for m, a in high if m > a),
     }
+
+
+def team_qb_record(pool, prices):
+    """The Team QB caveat's figures, flat, for a market model to keep.
+
+    `sffl fit-market` stores this in the model's `diagnostics.team_qb` so a
+    board that APPLIES the model with no prices (every pre-auction board: the
+    2027 one is `--market market/2026.yaml`) can still say how Team QB fitted,
+    and on which season's prices. Same arithmetic as the page uses on a run's
+    own prices (`_mae_by_pool`, `_tqb_dispersion`), so the two can't drift.
+    None when no Team QB unit joined a price. The split's keys are absent
+    when `_tqb_dispersion` has too few units to split.
+    """
+    maes = _mae_by_pool(pool, prices)
+    if "TQB" not in maes:
+        return None
+    rec = {"tqb_n": maes["TQB"][0], "tqb_mae": round(maes["TQB"][1], 4)}
+    if "FLEX" in maes:
+        rec["flex_n"] = maes["FLEX"][0]
+        rec["flex_mae"] = round(maes["FLEX"][1], 4)
+    d = _tqb_dispersion(pool, prices)
+    if d:
+        rec["median"] = round(float(d["median"]), 4)
+        for key in ("n_low", "n_low_under", "n_high", "n_high_over"):
+            rec[key] = int(d[key])
+    return rec
+
+
+def _from_team_qb_record(facts, market):
+    """Fill the Team QB facts from an applied model's record, if it has one."""
+    rec = (getattr(market, "diagnostics", None) or {}).get("team_qb")
+    if not rec or "tqb_n" not in rec or "tqb_mae" not in rec:
+        return
+    maes = {"TQB": (int(rec["tqb_n"]), float(rec["tqb_mae"]))}
+    if "flex_n" in rec and "flex_mae" in rec:
+        maes["FLEX"] = (int(rec["flex_n"]), float(rec["flex_mae"]))
+    facts.mae_by_pool = maes
+    if "median" in rec:
+        facts.tqb_dispersion = {
+            "median": float(rec["median"]),
+            "n_low": int(rec["n_low"]),
+            "n_low_under": int(rec["n_low_under"]),
+            "n_high": int(rec["n_high"]),
+            "n_high_over": int(rec["n_high_over"]),
+        }
+    facts.tqb_record_season = int(market.season)
 
 
 def _mae_by_pool(pool, prices):
@@ -442,6 +501,12 @@ def gather(lg, rows, pool=None, prices=None, curve=None, market=None,
         facts.mae_by_pool = _mae_by_pool(pool, prices)
         facts.flat_obs = _flat_pool_observations(lg, pool, prices)
         facts.tqb_dispersion = _tqb_dispersion(pool, prices)
+
+    # A run that joined no Team QB price of its own (an applied --market
+    # board has no prices at all) quotes the model's record instead. A run's
+    # own prices always win: they describe the board being printed.
+    if "TQB" not in facts.mae_by_pool and market is not None:
+        _from_team_qb_record(facts, market)
 
     if facts.curve is not None:
         (facts.market_applied, facts.market_season, facts.market_fitted_on,
@@ -682,7 +747,20 @@ def _model_weakness(f):
 
     tqb = f.mae_by_pool.get("TQB")
     flex = f.mae_by_pool.get("FLEX")
-    if tqb and flex:
+    # From an applied model's record (`team_qb_record`): the figures belong to
+    # the season the model was fitted on, not to this board, so the sentence
+    # names that season and speaks in the past tense.
+    past = f.tqb_record_season is not None
+    if tqb and flex and past:
+        # Kept short: measured 12-16, a --year 2027 render of the 2026
+        # extract uses 44 of the Key & Intel page's 45 rows with this text
+        # (the same as main's "not quoted" text; a longer draft took 45), and
+        # `render` refuses an overflow.
+        lead = ("Team QB fit worst on the %d prices: MY$ missed by %s a "
+                "unit (n=%d), the skill pool by %s (n=%d)."
+                % (f.tqb_record_season, _money(round(tqb[1], 2)), tqb[0],
+                   _money(round(flex[1], 2)), flex[0]))
+    elif tqb and flex:
         lead = ("Team QB fits worst: MY$ misses the price paid by %s on "
                 "average (n=%d) against %s for the skill pool (n=%d)."
                 % (_money(round(tqb[1], 2)), tqb[0],
@@ -691,7 +769,13 @@ def _model_weakness(f):
         lead = ("Team QB is the worst-fitting pool on this board. This run "
                 "joined no prices, so the size of the miss is not quoted.")
     d = f.tqb_dispersion
-    if d:
+    if d and past:
+        shape = (" It spread Team QB WIDER than the room paid: of %d units "
+                 "under %s, %d went for more; of %d above, %d for less. Trust "
+                 "a Team QB number less the further it sits from the middle."
+                 % (d["n_low"], _money(round(d["median"], 2)),
+                    d["n_low_under"], d["n_high"], d["n_high_over"]))
+    elif d:
         shape = (" The errors are structured, not noise: the model spreads "
                  "Team QB dollars WIDER than the room pays. Of the %d units it "
                  "prices below %s, %d went for more than it says; of the %d "

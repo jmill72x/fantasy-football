@@ -95,6 +95,11 @@ def test_next_md_quotes_the_committed_market_coefficients():
     assert float(facts["market_mae"][0]) == diag["mae"]
     assert float(facts["market_top10_mae"][0]) == diag["top10_mae"]
     assert float(facts["market_top10_bias"][0]) == diag["top10_bias"]
+    # The Team QB caveat the Key & Intel page quotes on an applied board
+    # (off-season item 5, 2026-12-16): units, then MY$ mae.
+    tqb = diag["team_qb"]
+    assert int(facts["market_team_qb"][0]) == tqb["tqb_n"]
+    assert float(facts["market_team_qb"][1]) == tqb["tqb_mae"]
 
 
 def test_the_top10_bias_is_positive_and_is_not_the_fabricated_number():

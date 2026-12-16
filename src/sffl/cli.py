@@ -1192,6 +1192,19 @@ def cmd_fit_market(args):
 
     curve = fit_price_curve(pairs)
 
+    diagnostics = {
+        "mae": round(chosen["mae"], 4),
+        "top10_mae": round(chosen["top10_mae"], 4),
+        "top10_bias": round(chosen["top10_bias"], 4),
+    }
+    # The Key & Intel page's Team QB caveat, measured here on the prices
+    # this model is fitted from. A board that applies the model has no prices
+    # of its own to measure it with (off-season item 5, 2026-12-16).
+    from sffl.render.intel import team_qb_record
+    tqb_record = team_qb_record(pool, prices)
+    if tqb_record is not None:
+        diagnostics["team_qb"] = tqb_record
+
     model = MarketModel(
         season=args.year,
         fitted_on=datetime.date.today().isoformat(),
@@ -1231,11 +1244,7 @@ def cmd_fit_market(args):
             "league_profile": args.league,
             "set": args.set,
         },
-        diagnostics={
-            "mae": round(chosen["mae"], 4),
-            "top10_mae": round(chosen["top10_mae"], 4),
-            "top10_bias": round(chosen["top10_bias"], 4),
-        },
+        diagnostics=diagnostics,
     )
     try:
         save(args.out, model, overwrite=args.force)

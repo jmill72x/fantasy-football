@@ -42,6 +42,31 @@ def test_the_model_records_which_prices_and_projections_it_saw(tmp_path):
     assert ev["tqb_starters"].endswith("tqb-2026-starters.yaml")
 
 
+def test_the_model_records_the_team_qb_miss_beside_its_curve(tmp_path):
+    # Off-season item 5 (2026-12-16): the 2027 board applies this model with
+    # no prices, so the Key & Intel page's Team QB caveat can only come from
+    # what the fit recorded. The fixture's one quarterback is on BUF, whose
+    # 2026 starter the map names as Josh Allen.
+    from sffl.market_model import load
+    prices = tmp_path / "prices.csv"
+    with open("tests/fixtures/prices_market_fit_sample.csv") as fh:
+        prices.write_text(fh.read() + "JOSH ALLEN,5,2026\n")
+    argv, out = _args(tmp_path, prices=str(prices))
+    assert main(argv) == 0
+    rec = load(out).diagnostics["team_qb"]
+    assert rec["tqb_n"] == 1
+    assert isinstance(rec["tqb_mae"], float) and rec["tqb_mae"] >= 0.0
+    assert rec["flex_n"] >= 1
+    assert "median" not in rec  # one unit: no split to record
+
+
+def test_a_fit_with_no_priced_team_qb_records_no_team_qb_block(tmp_path):
+    from sffl.market_model import load
+    argv, out = _args(tmp_path)
+    assert main(argv) == 0
+    assert "team_qb" not in load(out).diagnostics
+
+
 def test_a_cross_season_fit_is_refused(tmp_path):
     argv, _ = _args(tmp_path, year=2027)
     with pytest.raises(SystemExit):

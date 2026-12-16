@@ -193,7 +193,13 @@ Unmatched players are reported loudly. Add any fixes to `identity/aliases.yaml`.
   FOLLOW-UP RAN"). Only another season adds power here: 2025 is exhausted.
 
 A rebuild also moves the curves' top anchors, which is the only real fix for a player the
-top-anchor check (step 7) lists as `PAST`.
+top-anchor check (step 7) lists as `PAST`. **Expect it to widen Team QB dollars.** The
+units near the pass_yds and pass_cmp anchors are the ones MY$ already over-prices (9 of
+the 11 priced flagged units in 2026), and the clamp holds them down; on the 2026 game
+logs the top 8 passing units score about 0.3 points a game more than the board says.
+After a rebuild, the market refit below writes a new `diagnostics.team_qb`; compare its
+`tqb_mae` with the 2026 curves' $7.79 (NEXT.md's `market_team_qb`) before trusting the new
+board's Team QB column (NEXT.md, "TEAM QB DOLLARS").
 
 If the curves change, pass the new file to every `--curves`, including
 `ops/run_alert.sh`'s `--curves` line, and refit the market model on the new curves (step 12).
@@ -236,6 +242,14 @@ value and no more. Read those players' MY$ and EST$ as floors, and treat a skill
 listed `PAST` as a reason to do step 6. On the 2026 board it lists 15 players, 12 of them
 Team QBs, and 2 Team QBs are past.
 
+**Team QB is the weakest column on the board.** Key & Intel's `Team QB` item quotes the
+market model's own record (`diagnostics.team_qb`, written by `fit-market` since
+2026-12-16): on the 2026 prices MY$ missed by $7.79 a unit against $4.62 for the skill
+pool, and the misses ran one way, MY$ too high at the top and too low at the bottom. A
+two-year test found no better rule (NEXT.md, "TEAM QB DOLLARS"): the room also orders
+Team QBs differently from the board, so even its own 2026 price ladder missed by $5.14.
+Bid Team QBs from the range, and expect the top units to go well under MY$.
+
 ### 8. Silent-auction table
 
 The same flags with `plan` instead of `render` (and without `--xlsx`/`--pdf`) prints the
@@ -274,7 +288,7 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
 ### 12. After the auction: test, then refit
 
 1. **First, score the 2027 prices against `market/2026.yaml`** before any refit. It's the
-   one clean out-of-sample test of last year's model, and step 3 spends it:
+   one clean out-of-sample test of last year's model, and step 4 spends it:
 
    ```bash
    PYTHONPATH=src ./.venv/bin/python -m sffl.cli score-auction \
@@ -313,7 +327,13 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
    It prints player names and CBS points: keep the output in private notes, never in the
    repo. For 2026 the board is the 08-27 holdout model on `fb387f6`'s curves (NEXT.md,
    "GAME LOGS AND THE RB/FLEX TEST", has the full recipe).
-3. Then fit the 2027 model:
+3. Rerun the Team QB test (`docs/superpowers/specs/2026-12-16-tqb-dollars-test.md`, Test
+   B) with three years of prices: the ladder is the mean of the 2025 and 2026 Team QB
+   prices by rank, applied to the 2027 board's order, scored against the 2027 prices
+   beside MY$ and EST$ from step 1's board. The same fix rule decides; the 2026 result
+   failed it. The scratch script that ran it on 12-16 is not in the repo; the spec has
+   every step. Record the result in NEXT.md.
+4. Then fit the 2027 model:
 
 ```bash
 PYTHONPATH=src ./.venv/bin/python -m sffl.cli fit-market \
@@ -325,7 +345,9 @@ PYTHONPATH=src ./.venv/bin/python -m sffl.cli fit-market \
 ```
 
 Update NEXT.md's machine-checked block in the same commit if the shipped market model or
-curves change (`tests/test_docs_match_artifacts.py` checks it).
+curves change (`tests/test_docs_match_artifacts.py` checks it). The model also records
+the Team QB miss on its own prices (`diagnostics.team_qb`), which the next board's Key &
+Intel page quotes; the block's `market_team_qb` line follows it.
 
 ### 13. Before week 1: in-season switch-over
 
