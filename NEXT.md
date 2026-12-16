@@ -22,7 +22,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1393` passed
+- full_suite: `1418` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -59,6 +59,60 @@ commands.
   scope, asked through Jarvis). The hard limit is 2027-02-28.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
+
+## GAME LOGS AND THE RB/FLEX TEST (2026-12-16): staged on `john/gamelogs-1216` (board 34d638b3, part 1)
+
+Worktree `~/Projects/.worktrees/ff-gamelogs-1216`, off `d3a0e0d`. Provisional: run on
+weeks 1 to 14. The players' names and points are CBS data and are not in this repo; the
+full output is in John's private notes (`~/.local/state/jarvis/reports/
+fantasy-rbflex-2026-12-16.txt`).
+
+- **`sffl gamelogs`** (`src/sffl/gamelogs.py`, `sources/cbs-results.yaml`): the collected
+  results pages to the `data/weekly/2025/` CSV format, one file per position, plus
+  `byes.csv` and `weeks.csv`. The latest complete results unit of a week wins. FPTS AVG
+  `-` means he did not play (left out, as 2025 did); `0.00` is a played zero (kept). Each
+  page's header is checked against the profile before a row is read. The output folder
+  must be under `data/weekly/` or outside the repo. Runbook, "Collect and archive".
+- **On 2026 weeks 1 to 14** (week 1 to 5 from the 10-19 backfill, 8 and 14 from one
+  Tuesday copy, the rest from Friday's corrected copy): every page passed the header,
+  column-count and row guards. Score check against CBS's own FPTS: no RB, WR, TE, TQB or
+  DST row scores over CBS (the unders are TD-length bonuses and 2-point tries the pages
+  don't carry); 3 of 422 kicker rows score 1 point over, not explained yet. The
+  `DuplicateEntityWarning` collapse fires on a few fringe WR and TE ids with identical
+  1- or 2-week lines.
+- **`sffl rb-flex-test`** (`src/sffl/rbflex.py`): the 08-28 test, with every open word's
+  readings written down before the first run in
+  `docs/superpowers/specs/2026-12-16-rb-flex-replacement-test.md` (EST$ or MY$; with or
+  without round one; per available week or per game; realized or model replacement;
+  FAIL, CLEAR or MIXED).
+- **Provisional result, weeks 1 to 14: CLEAR in 11 of 12 readings, MIXED in one.** Nine
+  RBs went for $10 or more over EST$ (seven over MY$; three of them below round-one
+  prices). Against the realized replacement (the league's own starter rule on 2026's CBS
+  points) every reading is CLEAR. The one MIXED is MY$, all seven, against the model's
+  projected replacement: the mean is above, but only three of seven are. The realized
+  flex starters were RB 25 / WR 29 / TE 6, against the 08-27 board's top 60 of 19 / 35 /
+  6. Read
+  literally, the 08-28 sentence says the shared replacement (or the calibration)
+  understates RBs and the split ships for 2027; whether the margins are "comfortable"
+  was never defined, so that call is Jeff's.
+- **The board it was scored against** is the 08-27 holdout model (`a =
+  2.2734002660002504`, `b = 0.5555893993003777`, starter, saved as a scratch season-2025
+  model, never in `market/`) on `git show fb387f6:calibration/2025.yaml` and the 08-23
+  extract, written by `value --market <scratch model> --curves <those curves> --out
+  <scratch>/board.csv`. `score-auction` with the same inputs reproduced the 2026 holdout
+  table to the cent on 12-16, so this is the board the room was measured against.
+- **Tests:** 25 new, on constructed pages and invented players (`tests/test_gamelogs.py`,
+  `tests/test_rbflex.py`). Full suite 1418 passed.
+
+**Next, in January (after sweep 2, Wednesday 2027-01-20, or the Friday 2027-01-15 run):**
+rerun `gamelogs` (expect weeks 1 to 18; a missing week exits 1), rebuild the scratch
+board, rerun `rb-flex-test`, and replace the provisional result above. STRIPES's season
+is weeks 1 to 17, so also run it on `--weeks 1-17` into a second folder and report both.
+**Before CBS rolls over:** the cross-check against CBS's per-player game logs, which needs
+a live CBS session (Jeff's OK for the browser): for a sample of players (the nine test RBs,
+and some of each position, the 3 kicker rows above among them), compare each week's
+played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design spec's
+"Method, proven" fetch).
 
 ## SANDBOX TEMP 2026-12-06: staged on `john/sandbox-tmp` (board 6fe55c9e)
 

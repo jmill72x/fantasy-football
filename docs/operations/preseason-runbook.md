@@ -272,8 +272,21 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
    season; `NOT OUT OF SAMPLE` means the wrong model was passed. Record both tables in
    NEXT.md beside the 2026 result. Checked 2026-11-21: with the 2026 holdout's model it
    reproduces that result to the cent (NEXT.md, "SCORE-AUCTION").
-2. Run the pre-registered RB/FLEX replacement test (NEXT.md, "The RB positional gap"). It
-   needs 2026 season results (step 6 and "Collect and archive").
+2. Run the pre-registered RB/FLEX replacement test (NEXT.md, "The RB positional gap"; the
+   readings are in `docs/superpowers/specs/2026-12-16-rb-flex-replacement-test.md`). It
+   needs the season's game logs (`sffl gamelogs`, "Collect and archive") and the board
+   the auction was scored against, written with `value --market <that model> --out`:
+
+   ```bash
+   PYTHONPATH=src ./.venv/bin/python -m sffl.cli rb-flex-test \
+     --board <board.csv> --prices data/league/auction-rosters-2026.csv \
+     --tqb-starters identity/tqb-2026-starters.yaml --season 2026 \
+     --logs data/weekly/2026
+   ```
+
+   It prints player names and CBS points: keep the output in private notes, never in the
+   repo. For 2026 the board is the 08-27 holdout model on `fb387f6`'s curves (NEXT.md,
+   "GAME LOGS AND THE RB/FLEX TEST", has the full recipe).
 3. Then fit the 2027 model:
 
 ```bash
@@ -338,11 +351,27 @@ and the scheduled runs collect from Tuesday 2026-10-20 on.
 shows one `wkNN/` per week, and the data repo's `git log` shows the `chore: automated`
 commits. A failure also pushes a note to the phone and #john-madden.
 
-**The results are raw CBS pages, not yet game logs.** `poc/build_calibration.py` and the
-RB/FLEX test read the game-log CSV format of `data/weekly/2025/` (built from per-player
-game logs, as the design spec's "Method, proven" describes). Converting the weekly stats
-pages into that format is part of the step-6 change, and it needs checking that the pages
-carry every stat the scoring uses before relying on them alone.
+**Turning the results pages into game logs** (since 2026-12-16). `poc/build_calibration.py`
+and the RB/FLEX test read the game-log CSV format of `data/weekly/2025/` (built from
+per-player game logs, as the design spec's "Method, proven" describes). `sffl gamelogs`
+writes that format from the collected results pages, one CSV per position plus
+`byes.csv` and `weeks.csv` (which unit each week came from: the latest complete one):
+
+```bash
+PYTHONPATH=src ./.venv/bin/python -m sffl.cli gamelogs --season 2026 \
+  --out data/weekly/2026
+```
+
+The output is CBS data: `data/weekly/` is gitignored, and the command refuses any other
+folder inside the repo. It checks each page's column header against
+`sources/cbs-results.yaml` before reading a row, and prints a score check of the engine
+against CBS's own FPTS. On weeks 1 to 14 of 2026: no RB, WR, TE, TQB or DST row scored
+over CBS; the unders are the TD-length bonuses and 2-point tries the pages don't carry,
+and 3 of 422 kicker rows scored 1 point over, unexplained. **Not yet cross-checked
+against CBS's per-player game logs** (NEXT.md, "GAME LOGS AND THE RB/FLEX TEST"), and a
+calibration rebuild needs the TD-length gap thought through: the 2025 logs had the same
+pages' stats plus CBS's points, so the method is unchanged, but check it before step 6
+relies on these alone.
 
 ## End of season
 

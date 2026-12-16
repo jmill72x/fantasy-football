@@ -1,0 +1,66 @@
+# Column maps for the CBS league site's weekly RESULTS pages: the stats-main page
+# with `stats` in place of `projections` (cli.STATS_URL_TEMPLATE), which
+# `sffl collect` files as results-<group>.txt in every `*-results` and
+# `*-backfill` unit. `sffl gamelogs` (src/sffl/gamelogs.py) reads them.
+#
+# A separate profile from sources/cbs-weekly.yaml on purpose: the alert parses
+# that one every run, and nothing here should be able to move it.
+#
+# SAME COLUMNS AS THE REST-OF-SEASON PAGES. Every group carries the weekly
+# projection page's stats plus one extra column before the last: FPTS AVG then
+# FPTS TOTAL. Read from the page's own header row on 2026-12-16 (week 14 and
+# week 3 units), and pinned per group by `expect_header` below, which
+# `gamelogs.check_header` compares with the page before a row is read:
+#
+#   RB-WR-TE  ... EXPERT ATT YDS AVG TD TAR REC YDS AVG TD LOST AVG TOTAL
+#   TQB       ... EXPERT ATT COMP YDS TD INT ATT YDS AVG TD LOST AVG TOTAL
+#   DST       ... START SACK FUM INT DWN TD STY AVG TOTAL AVG TOTAL AVG TOTAL
+#   K         ... EXPERT FG ATT FG ATT FG ATT FG ATT FG ATT FG ATT XP ATT AVG TOTAL
+#
+# The last two columns are NOT mapped (`_`) here: `gamelogs` reads them itself.
+# FPTS AVG is "-" on a row whose player did not play that week (a bye, a
+# healthy scratch, an injury) and a number, 0.00 included, when he played;
+# that is how a game log tells "played and scored 0" from "did not play".
+# FPTS TOTAL is this league's points as CBS scores them (a kicker's distance
+# bands and the TD-length bonuses included), which a game log keeps as
+# cbs_fpts.
+#
+# Everything else - the K group's summed bands and derived fg_missed, the DST
+# group's unidentified DWN column, `expect_tokens` as the column-shift guard -
+# means exactly what it means in sources/cbs-weekly.yaml; read the comments
+# there.
+groups:
+  RB-WR-TE:
+    stats: [rush_att, rush_yds, _, rush_td, tgt, rec_ct, rec_yds, _, rec_td,
+            fum_lost, _, _]
+    expect_tokens: 18
+    expect_header: [ACTION, AVAIL, PLAYER, OPP, OVP, BYE, ROST, START, EXPERT,
+                    ATT, YDS, AVG, TD, TAR, REC, YDS, AVG, TD, LOST, AVG, TOTAL]
+
+  TQB:
+    stats: [pass_att, pass_cmp, pass_yds, pass_td, pass_int,
+            rush_att, rush_yds, _, rush_td, fum_lost, _, _]
+    expect_tokens: 18
+    expect_header: [ACTION, AVAIL, PLAYER, OPP, OVP, BYE, ROST, START, EXPERT,
+                    ATT, COMP, YDS, TD, INT, ATT, YDS, AVG, TD, LOST, AVG, TOTAL]
+
+  DST:
+    stats: [def_sack, def_fum_rec, def_int, _, def_td, def_safety, _, def_ya,
+            _, def_pa, _, _]
+    expect_tokens: 17
+    expect_header: [ACTION, AVAIL, PLAYER, OPP, OVP, BYE, ROST, START,
+                    SACK, FUM, INT, DWN, TD, STY, AVG, TOTAL, AVG, TOTAL,
+                    AVG, TOTAL]
+
+  K:
+    stats: [_, _, fg_u30, fg_att_u50, fg_u30, fg_att_u50, fg_30_39,
+            fg_att_u50, fg_40_49, fg_att_u50, fg_50_59, _, xp_made, _, _, _]
+    expect_tokens: 22
+    expect_header: [ACTION, AVAIL, PLAYER, OPP, OVP, BYE, ROST, START, EXPERT,
+                    FG, ATT, FG, ATT, FG, ATT, FG, ATT, FG, ATT, FG, ATT,
+                    XP, ATT, AVG, TOTAL]
+
+# The tab-delimited rows `sffl collect` saves need no manager codes (see
+# cbs_weekly.classify_avail_tab); the key is here so the profile loads the
+# same way as cbs-weekly.yaml.
+owner_codes: []

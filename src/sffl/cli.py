@@ -188,6 +188,77 @@ def _parse_weeks(text):
     return weeks
 
 
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+
+
+def _private_out_dir(out):
+    """Refuse a game-log folder the public repo could track.
+
+    Game logs are CBS data. Inside this repo they may only go under
+    data/weekly/ (gitignored, tests/test_gitignore.py); anywhere outside the
+    repo is the caller's business.
+    """
+    path = os.path.realpath(os.path.expanduser(out))
+    root = os.path.realpath(_REPO_ROOT)
+    weekly = os.path.join(root, "data", "weekly")
+    inside = path == root or path.startswith(root + os.sep)
+    if inside and not path.startswith(weekly + os.sep):
+        raise ValueError(
+            "refusing --out %s: game logs are CBS data and this repo is "
+            "public. Use data/weekly/<season>/ (gitignored) or a folder "
+            "outside the repo." % out)
+    return path
+
+
+def _cmd_gamelogs(args):
+    from sffl import gamelogs, weekly
+
+    out = _private_out_dir(args.out)
+    season_dir = os.path.join(os.path.expanduser(args.archive),
+                              str(args.season), "cbs-weekly")
+    weeks = _parse_weeks(args.weeks) or None
+    summary = gamelogs.build(season_dir, out, weeks=weeks,
+                             season=args.season)
+    print("gamelogs: %s -> %s" % (season_dir, out))
+    for week in sorted(summary["weeks"]):
+        print("  week %2d  %s" % (week, summary["weeks"][week]))
+    if summary["missing"]:
+        print("  NO COMPLETE RESULTS UNIT for week(s) %s"
+              % ", ".join(str(w) for w in summary["missing"]))
+    print("  played rows: " + ", ".join(
+        "%s %d" % (pos, summary["rows"][pos]) for pos in gamelogs.POSITIONS)
+          + "; rows that did not play: %d" % summary["skipped"])
+
+    lg = load_league(args.league)
+    lines = []
+    for pos in gamelogs.POSITIONS:
+        lines.extend(weekly.load_weekly(os.path.join(out, "%s.csv" % pos)))
+    check = gamelogs.score_check(lg, lines)
+    print("  score check, the engine against CBS's FPTS (under is expected "
+          "for offense: no TD lengths or 2-point tries on the page; over "
+          "means a misread column):")
+    for pos in gamelogs.POSITIONS:
+        c = check.get(pos)
+        if c:
+            print("    %-4s n=%-5d exact %-5d under %-5d over %d"
+                  % (pos, c["n"], c["exact"], c["under"], c["over"]))
+    return 1 if summary["missing"] else 0
+
+
+def _cmd_rb_flex_test(args):
+    from sffl import fit, rbflex
+
+    lg = load_league(args.league)
+    board = rbflex.load_board(args.board)
+    prices = fit.load_prices(args.prices,
+                             tqb_starters_path=args.tqb_starters,
+                             season=args.season)
+    for line in rbflex.run(lg, board, prices, args.logs):
+        print(line)
+    return 0
+
+
 def _capture_live_pages(pages, profile_dir, tmp, capture_fn):
     """Capture each (key, url) on its own, so one bad page loses only itself.
 
@@ -3554,6 +3625,37 @@ def main(argv=None):
                     help="push a short note on the alert's channels if a "
                          "step fails")
     co.set_defaults(func=_cmd_collect)
+
+    gl = sub.add_parser(
+        "gamelogs",
+        help="turn the collected CBS results pages into game-log CSVs "
+             "(the data/weekly/2025 format); the output is CBS data")
+    gl.add_argument("--archive", default="~/Archive/fantasy-football-data")
+    gl.add_argument("--season", type=int, required=True)
+    gl.add_argument("--weeks", default="",
+                    help="e.g. 1-18 (default: every week with a complete "
+                         "results unit)")
+    gl.add_argument("--out", required=True,
+                    help="output folder: data/weekly/<season> or outside "
+                         "the repo, never a tracked path")
+    gl.add_argument("--league", default=DEFAULT_LEAGUE,
+                    help="scoring for the score check against CBS's FPTS")
+    gl.set_defaults(func=_cmd_gamelogs)
+
+    rf = sub.add_parser(
+        "rb-flex-test",
+        help="the RB/FLEX replacement test stated 2026-08-28 (NEXT.md, "
+             "'The RB positional gap'); prints CBS data, never commit it")
+    rf.add_argument("--board", required=True,
+                    help="the board CSV `value --market ... --out` wrote")
+    rf.add_argument("--prices", required=True)
+    rf.add_argument("--tqb-starters", required=True,
+                    help="Team QB starter map for the prices' season")
+    rf.add_argument("--season", type=int, required=True)
+    rf.add_argument("--logs", required=True,
+                    help="a `sffl gamelogs` output folder")
+    rf.add_argument("--league", default=DEFAULT_LEAGUE)
+    rf.set_defaults(func=_cmd_rb_flex_test)
 
     args = ap.parse_args(argv)
     if not getattr(args, "func", None):

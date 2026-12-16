@@ -38,6 +38,7 @@ the current count is in NEXT.md's machine-checked block.
 | Silent auction planner | ✅ working |
 | In season: waivers and start/sit (`sffl week`), trade valuation (`sffl trade`), scheduled phone digests (`sffl alert`), each followed by the weekly private data collection (`sffl collect`) | ✅ working, running every week of the 2026 season |
 | In season: setting the lineup and filing claims on CBS (`sffl lineup`, `sffl claim`) | ✅ working; dry run unless `--confirm`, and `--confirm` needs a person at a terminal |
+| Off season: the collected results pages turned into game logs (`sffl gamelogs`), and the RB/FLEX replacement test stated before the season (`sffl rb-flex-test`) | ✅ working; provisional on weeks 1 to 14 until week 18's results are in |
 
 ## The scoring engine is validated, not assumed
 
