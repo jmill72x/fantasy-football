@@ -30,6 +30,32 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
+## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
+
+These are current-state facts. They sit below the machine-checked block, not in it,
+because no committed artifact can assert a date or the private archive's contents. The
+runbook's "End of season" section (`docs/operations/preseason-runbook.md`) has the
+commands.
+
+- **Banked:** on 2026-12-15 the archive held the results pages for every week from 1 to
+  14 (4 pages a week). Weeks 1 to 5 have one backfill copy from 10-19, weeks 8 and 14
+  have one copy, and the rest have two.
+- **The clamp gap:** the Friday job never takes week 18's corrected results.
+  `ops/run_alert.sh` clamps the week at 18 and Friday collects the week minus 1, so
+  Friday 2027-01-15 takes week 17 again. Week 18's first copy comes on Tuesday
+  2027-01-12. A corrected copy comes only from the Tuesday 2027-01-19 run (if the jobs
+  are still loaded) or from a sweep.
+- **STRIPES ends with week 17** (Tuesday 2027-01-05). The week 18 runs matter only for
+  the data.
+- **Sweep 1, Wednesday 2027-01-13:** `collect --backfill-weeks 1-18`. Check that all 18
+  weeks are there.
+- **Sweep 2, Wednesday 2027-01-20:** `collect --backfill-weeks 17-18`, for week 18's
+  stat corrections.
+- **Unload:** after sweep 2, Vision unloads the three alert jobs (launchd is Vision's
+  scope, asked through Jarvis). The hard limit is 2027-02-28.
+- **Not fixed in code:** the sweeps cover 2026. A fix for 2027 (let Friday take week 18
+  once the computed week passes 18) is an open idea, not started.
+
 ## SANDBOX TEMP 2026-12-06: staged on `john/sandbox-tmp` (board 6fe55c9e)
 
 Worktree `~/Projects/.worktrees/ff-sandbox-tmp`, off `0d23a3f`.
@@ -1054,9 +1080,9 @@ the season-results plan: the preseason runbook, "Collect and archive" and "End o
   corrections. They're raw pages, not yet the game-log CSVs `poc/build_calibration.py`
   reads; converting them (and checking that they carry every scored stat) is part of the
   step-6 work.
-- **Season results:** week 18's arrive with the Tuesday 2027-01-12 run; then a final
-  `sffl collect --backfill-weeks 1-18` sweep before CBS rolls over (runbook, "End of
-  season").
+- **Season results:** week 18's first copy arrives with the Tuesday 2027-01-12 run. The
+  Friday job never takes week 18's corrected copy, so two backfill sweeps follow (see
+  "END OF SEASON 2026" at the top of this file, and the runbook's "End of season").
 - **Auth from launchd:** `~/.ssh/id_ed25519` has no passphrase, so the Pi and GitHub
   accept it with no agent and no TTY. Both were checked from an empty environment.
 - Code: `src/sffl/collect.py`, `_cmd_collect` in `src/sffl/cli.py`, `tests/test_collect.py`

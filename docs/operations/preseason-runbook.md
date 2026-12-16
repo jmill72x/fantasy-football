@@ -346,15 +346,31 @@ carry every stat the scoring uses before relying on them alone.
 
 ## End of season
 
-- **Season results, by the Tuesday after week 18** (2027-01-12 for 2026; the alert's week
-  is clamped at 18, so that run collects week 18's results itself). Then, before CBS
-  rolls over, take one final sweep of every week, which picks up late stat corrections,
-  and check that all 18 weeks are there:
+- **Season results, first copy by the Tuesday after week 18** (2027-01-12 for 2026; the
+  alert's week is clamped at 18, so that run collects week 18's results itself).
+- **Week 18's corrected results never come from the Friday job** (found 2026-12-15).
+  `ops/run_alert.sh` clamps the week at 18 and Friday collects the week minus 1. On
+  Friday 2027-01-15 the computed week is 19, the clamp makes it 18, and the job takes
+  week 17 again. Every other week gets its corrected copy from the Friday after it. Week
+  18 gets one only from a later Tuesday run (2027-01-19, if the jobs are still loaded) or
+  from a backfill sweep. The sweeps below close the gap, so no code change is needed
+  for 2026. The STRIPES season itself ends with week 17 (Tuesday 2027-01-05), so the
+  week 18 runs matter only for the data.
+- **Two sweeps, before CBS rolls over** (the 2026 plan). Sweep 1 on Wednesday 2027-01-13
+  takes every week, which picks up late stat corrections. Check afterwards that all 18
+  weeks are there:
   ```bash
   PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 1-18 \
     --league leagues/sffl/2026.yaml
   ls ~/Archive/fantasy-football-data/<season>/cbs-weekly/
   ```
+  Sweep 2 on Wednesday 2027-01-20 takes the last two weeks again, after CBS's stat
+  corrections for week 18 have landed:
+  ```bash
+  PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 17-18 \
+    --league leagues/sffl/2026.yaml
+  ```
+  On 2026-12-15 the archive held the results pages for every week from 1 to 14.
   `--league` names the season the sweep is filed under, so it stays right even after
   `DEFAULT_LEAGUE` has moved to 2027. A sweep on or after 2027-03-01 prints a
   `STALE SEASON VALUE` banner for that profile: expected for this sweep, and it still runs.
@@ -363,5 +379,7 @@ carry every stat the scoring uses before relying on them alone.
 - Archive, verify both copies, and add the season to the private data repo
   (`jmill72x/fantasy-football-data`).
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
-- The alert jobs keep running after week 18 (the week is clamped at 18); ask Vision,
-  through Jarvis, to unload them for the off-season if wanted.
+- The alert jobs keep running after week 18 (the week is clamped at 18). After sweep 2,
+  ask Vision, through Jarvis, to unload the three alert jobs (`com.sffl.alert.tuesday`,
+  `com.sffl.alert.friday` and `com.sffl.alert.sunday`) for the off-season. The hard limit
+  for the unload is 2027-02-28.
