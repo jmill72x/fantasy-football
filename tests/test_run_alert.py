@@ -14,7 +14,9 @@ the one-line rollback, a hard timeout that really kills the fetch, a dry run
 that fetches as `--kind manual` without ESPN, and the old file removed first.
 """
 
+import datetime
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -31,7 +33,11 @@ echo "python $*" >> "$STUB_LOG"
 # Every call is isolated (-I) and every sffl call goes through
 # ops/run_module.py: nothing may import from the repo root (board 1d0ce259).
 if [ "$1" != "-I" ]; then echo "python call without -I" >> "$STUB_LOG"; exit 99; fi
-if [ "$2" = "-c" ]; then echo 8; exit 0; fi
+if [ "$2" = "-c" ]; then
+  # REAL_WEEK=1: the script's own week arithmetic, run by the system python.
+  if [ -n "$REAL_WEEK" ]; then exec /usr/bin/python3 "$@"; fi
+  echo 8; exit 0
+fi
 if [ "$2" != "ops/run_module.py" ] || [ "$3" != "sffl.cli" ]; then
   echo "python call not through run_module" >> "$STUB_LOG"; exit 98
 fi
@@ -129,6 +135,42 @@ def test_scheduled_run_uses_the_direct_feed_and_cbs_designations(tree):
     _call(lines, "collect")
 
 
+def _set_week(tree, week):
+    """Move the copied script's WEEK1 so that today falls in `week` (the
+    computed week, before any clamp)."""
+    path = tree / "ops" / "run_alert.sh"
+    text = path.read_text()
+    old = re.search(r'^WEEK1="\d{4}-\d{2}-\d{2}"$', text, re.M)
+    assert old, "WEEK1 line not found"
+    week1 = datetime.date.today() - datetime.timedelta(days=7 * (week - 1))
+    path.write_text(text.replace(old.group(0), 'WEEK1="%s"' % week1))
+
+
+# The computed week around the end of the regular season, and what each run
+# asks for: the alert's --week (clamped at 18) and collect's --results-week.
+# Friday takes the week just played, and once the computed week passes 18 it
+# takes 18 (board bc8b3b96: before, 18 - 1 took week 17 again).
+@pytest.mark.parametrize("computed,kind,week,results", [
+    (17, "tuesday", 17, 17), (18, "tuesday", 18, 18),
+    (19, "tuesday", 18, 18), (20, "tuesday", 18, 18),
+    (17, "friday", 17, 16), (18, "friday", 18, 17),
+    (19, "friday", 18, 18), (20, "friday", 18, 18),
+    (17, "sunday", 17, 0), (18, "sunday", 18, 0),
+    (19, "sunday", 18, 0), (20, "sunday", 18, 0),
+    (1, "friday", 1, 0), (-2, "friday", 1, 0),
+])
+def test_the_weeks_around_the_end_of_the_season(tree, computed, kind, week,
+                                                results):
+    _set_week(tree, computed)
+    r, lines, _ = _run(tree, kind, REAL_WEEK="1")
+    assert r.returncode == 0, r.stderr
+    alert = _call(lines, "alert")
+    assert alert[alert.index("--week") + 1] == str(week)
+    collect = _call(lines, "collect")
+    assert collect[collect.index("--week") + 1] == str(week)
+    assert collect[collect.index("--results-week") + 1] == str(results)
+
+
 def test_dry_run_fetches_as_manual_without_espn_and_skips_collect(tree):
     r, lines, _ = _run(tree, "sunday", "--dry-run")
     assert r.returncode == 0, r.stderr
@@ -180,8 +222,6 @@ def test_designations_have_their_own_off_switch(tree):
 # launchd appends every run to logs/alert-<kind>.log (stdout) and .err
 # (stderr) with no date of its own, so on 10-30 an August block was read as
 # that day's. Each run now opens and closes with a dated line in both files.
-
-import re  # noqa: E402
 
 STAMP = re.compile(r"^=== run_alert (\w+) \((live|dry run)\) (.+) "
                    r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \w+) ===$")

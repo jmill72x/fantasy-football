@@ -212,18 +212,21 @@ export PATH="$(dirname "$CLAUDE_BIN"):$PATH"
 # with a STALE SEASON VALUES banner and makes the run exit non-zero.
 WEEK1="2026-09-09"
 
-WEEK=$("$PY" -I -c "
+WEEKS=$("$PY" -I -c "
 import datetime, sys
 # Weeks run Wednesday to Tuesday from WEEK1. Clamp to a minimum
 # of 1 so a run before the season starts (a pre-season dry-run, or a job
 # firing while testing this script) never computes zero or negative, and
 # to a maximum of 18 - the last week of the NFL regular season - so a bug
 # in this arithmetic late in the year (or a run long after the season
-# ends) can't ask CBS for a week that doesn't exist.
+# ends) can't ask CBS for a week that doesn't exist. The second number is
+# the week before the clamp at 18; only the Friday results week reads it.
 start = datetime.date.fromisoformat(sys.argv[1])
-week = (datetime.date.today() - start).days // 7 + 1
-print(min(18, max(1, week)))
+week = max(1, (datetime.date.today() - start).days // 7 + 1)
+print(min(18, week), week)
 " "$WEEK1")
+WEEK="${WEEKS%% *}"
+RAW_WEEK="${WEEKS##* }"
 
 # The injury fetch is allowed to fail without taking the alert with it: a
 # digest carrying the lineup but no news is far better than no digest at
@@ -303,6 +306,10 @@ ALERT_RC=$?
 # pushes that repo (Jeff's standing OK, 2026-10-19: that repo and these
 # commits only). Results: Tuesday takes the week just played (first final
 # numbers), Friday takes it again after CBS's stat corrections, Sunday none.
+# Friday reads the week before the clamp: on the Friday after week 18 the
+# computed week is 19, which the clamp turns into 18, and 18 minus 1 would
+# take week 17 again. So once the computed week passes 18, Friday takes 18
+# (board bc8b3b96; the runbook's end-of-season sweeps remain the backstop).
 # A failure is printed, pushed as a short note (--notify) and makes this
 # script exit non-zero, so launchd's status shows it; the alert's own
 # failure, if any, wins the exit code.
@@ -310,7 +317,12 @@ COLLECT_RC=0
 if [ -z "$DRY_RUN_FLAG" ]; then
     case "$KIND" in
         tuesday) RESULTS_WEEK="$WEEK" ;;
-        friday)  RESULTS_WEEK=$((WEEK - 1)) ;;
+        friday)
+            if [ "$RAW_WEEK" -gt 18 ]; then
+                RESULTS_WEEK=18
+            else
+                RESULTS_WEEK=$((WEEK - 1))
+            fi ;;
         *)       RESULTS_WEEK=0 ;;
     esac
     run_child "$PY" -I ops/run_module.py sffl.cli collect \

@@ -348,14 +348,15 @@ carry every stat the scoring uses before relying on them alone.
 
 - **Season results, first copy by the Tuesday after week 18** (2027-01-12 for 2026; the
   alert's week is clamped at 18, so that run collects week 18's results itself).
-- **Week 18's corrected results never come from the Friday job** (found 2026-12-15).
-  `ops/run_alert.sh` clamps the week at 18 and Friday collects the week minus 1. On
-  Friday 2027-01-15 the computed week is 19, the clamp makes it 18, and the job takes
-  week 17 again. Every other week gets its corrected copy from the Friday after it. Week
-  18 gets one only from a later Tuesday run (2027-01-19, if the jobs are still loaded) or
-  from a backfill sweep. The sweeps below close the gap, so no code change is needed
-  for 2026. The STRIPES season itself ends with week 17 (Tuesday 2027-01-05), so the
-  week 18 runs matter only for the data.
+- **Week 18's corrected results come from the Friday after it.** `ops/run_alert.sh`
+  clamps the week at 18 and Friday collects the week just played, the week minus 1. Up
+  to board bc8b3b96 (found 2026-12-15) that gave a gap: on the Friday after week 18 the
+  computed week is 19, the clamp made it 18, and the job took week 17 again. Now, once
+  the computed week passes 18, Friday takes week 18 (`tests/test_run_alert.py`,
+  `test_the_weeks_around_the_end_of_the_season`). For 2026 that is Friday 2027-01-15,
+  if the change is on main by then; the sweeps below stay as the backstop either way.
+  The STRIPES season itself ends with week 17 (Tuesday 2027-01-05), so the week 18 runs
+  matter only for the data.
 - **Two sweeps, before CBS rolls over** (the 2026 plan). Sweep 1 on Wednesday 2027-01-13
   takes every week, which picks up late stat corrections. Check afterwards that all 18
   weeks are there:

@@ -22,7 +22,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1379` passed
+- full_suite: `1393` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -40,11 +40,15 @@ commands.
 - **Banked:** on 2026-12-15 the archive held the results pages for every week from 1 to
   14 (4 pages a week). Weeks 1 to 5 have one backfill copy from 10-19, weeks 8 and 14
   have one copy, and the rest have two.
-- **The clamp gap:** the Friday job never takes week 18's corrected results.
+- **The clamp gap, fixed on `john/wk18-friday` (board bc8b3b96, staged 2026-12-16):**
   `ops/run_alert.sh` clamps the week at 18 and Friday collects the week minus 1, so
-  Friday 2027-01-15 takes week 17 again. Week 18's first copy comes on Tuesday
-  2027-01-12. A corrected copy comes only from the Tuesday 2027-01-19 run (if the jobs
-  are still loaded) or from a sweep.
+  Friday 2027-01-15 (computed week 19) took week 17 again. The week computation now
+  also prints the week before the clamp, and once that passes 18 Friday takes week 18.
+  `test_the_weeks_around_the_end_of_the_season` runs the script's real arithmetic for
+  computed weeks 17 to 20 (and 1 and below) in all three modes; on main's script only
+  the two Friday cases past 18 fail. Week 18's first copy still comes on Tuesday
+  2027-01-12; its corrected copy comes on Friday 2027-01-15 if the branch is merged by
+  then, else from the Tuesday 2027-01-19 run or sweep 2.
 - **STRIPES ends with week 17** (Tuesday 2027-01-05). The week 18 runs matter only for
   the data.
 - **Sweep 1, Wednesday 2027-01-13:** `collect --backfill-weeks 1-18`. Check that all 18
@@ -53,8 +57,8 @@ commands.
   stat corrections.
 - **Unload:** after sweep 2, Vision unloads the three alert jobs (launchd is Vision's
   scope, asked through Jarvis). The hard limit is 2027-02-28.
-- **Not fixed in code:** the sweeps cover 2026. A fix for 2027 (let Friday take week 18
-  once the computed week passes 18) is an open idea, not started.
+- **The sweeps stay** as the 2026 backstop whether or not the fix lands before
+  2027-01-15; sweep 2 also catches corrections later than that Friday.
 
 ## SANDBOX TEMP 2026-12-06: staged on `john/sandbox-tmp` (board 6fe55c9e)
 
@@ -1080,8 +1084,9 @@ the season-results plan: the preseason runbook, "Collect and archive" and "End o
   corrections. They're raw pages, not yet the game-log CSVs `poc/build_calibration.py`
   reads; converting them (and checking that they carry every scored stat) is part of the
   step-6 work.
-- **Season results:** week 18's first copy arrives with the Tuesday 2027-01-12 run. The
-  Friday job never takes week 18's corrected copy, so two backfill sweeps follow (see
+- **Season results:** week 18's first copy arrives with the Tuesday 2027-01-12 run. Since
+  board bc8b3b96 the Friday after it takes week 18's corrected copy; two backfill sweeps
+  follow as the backstop (see
   "END OF SEASON 2026" at the top of this file, and the runbook's "End of season").
 - **Auth from launchd:** `~/.ssh/id_ed25519` has no passphrase, so the Pi and GitHub
   accept it with no agent and no TTY. Both were checked from an empty environment.
