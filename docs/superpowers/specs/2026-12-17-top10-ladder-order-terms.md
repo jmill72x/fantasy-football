@@ -1,9 +1,10 @@
 # top10_cost: ladder and rank-order terms (written 2026-12-17, before measuring)
 
 **Status:** board 2c91eac2, from Ultron's 2026-12-16 methods review of `choose_policy`.
-Everything below was written and saved before the terms were computed on the 2026 prices.
-Results go in NEXT.md ("LADDER AND ORDER TERMS"), not here, so this file stays the record
-of what was promised.
+Everything from "The hole" on was written and saved before the terms were computed on the
+2026 prices. The dated Result line just below was added after measuring and is the only
+exception. Results go in NEXT.md ("LADDER AND ORDER TERMS"), not here, so this file stays
+the record of what was promised.
 
 **Result, 2026-12-17:** spec test 1 (made-up top ten) passed; tests 2 and 3 on 2026
 FAILED (flat top: candidate cost 13.60, half-compressed: 9.17, starter: 23.08). The terms

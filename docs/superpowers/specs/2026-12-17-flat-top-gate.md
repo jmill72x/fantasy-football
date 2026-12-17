@@ -116,10 +116,30 @@ adopted.** `poc/flat_top_gate_check.py`, aggregates only, band 0.5 to 2.0:
 | flat | -1.000 (fail) | 0.000 (out) | reject | reject |
 | half | +0.364 | 1.444 | pass | reject |
 
-Acceptance 1 and 4 hold; 2 and 3 fail, as predicted above. Starter's top ten is spread
+Acceptance 1 and 4 hold. 2 failed as predicted (in "What is already known" above); 3
+failed too, which was not predicted. Starter's top ten is spread
 2.9 times as wide as the prices paid, so it fails gate (b) itself, and the half board,
 which is starter's order at half its spread, lands inside the band. No band can both
 pass starter (needs hi >= 2.89) and reject half (needs lo > 1.44) unless it excludes a
 board with exactly the paid spread (ratio 1.0). The order gate cannot separate them at
-all: half has starter's order by construction. Draftable and starter put the ten in the
-same order (same tau). The band and definitions were not changed after measuring.
+all: half has starter's order by construction. Draftable and starter have the same tau
+(+0.364) and the same order error (3.40, the 12-17 table); that they put the ten in the
+same order is inferred from those two figures, not checked. The band and definitions
+were not changed after measuring.
+
+**Review notes (Ultron's 12-17 review, board 413f46c0; wording only, added after
+measuring, so kept below "Result"):**
+
+- "Not known: either policy's own MAD" (under "What is already known") was too strong.
+  The 12-17 table already bounded starter's spread ratio to **0.92 to 2.89**: a ladder
+  term is at least the gap between the two sides' MADs, so starter's ladder 6.42 caps its
+  MAD at 3.40 + 6.42, and the half board's ladder 1.84 floors half of starter's MAD at
+  3.40 - 1.84. The measured 2.887 sits at the top of that range. The band was fixed
+  without listing that bound; with it, a hi of 2.0 was visibly able to reject starter.
+- The ten here is `score_fit`'s cut, the first ten by price paid. In 2026 places 9 to 11
+  are a three-way tie at $30, so pool order picked which two of the three are in. Any
+  future gate uses the tie-keeping cut, `fit.top_by_price` (k = 10 is 11 players in 2026).
+- The starter reference in this check is starter priced on the current curves,
+  `calibration/2025.yaml`, the same curves as every board in the table. A future gate for
+  a new curve round names in its own spec, before measuring, whose curves the reference
+  uses.

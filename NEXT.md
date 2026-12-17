@@ -66,13 +66,14 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## FLAT-TOP GATE 2026-12-17: staged on `john/flat-top-gate` (boards 9a89dd35, 32d86573)
+## FLAT-TOP GATE 2026-12-17: in `main` as `d0216b3` (boards 9a89dd35, 32d86573)
 
-Worktree `~/Projects/.worktrees/ff-flat-top-gate`, off `6f55c57`. A pass/fail gate, not a
+Built off `6f55c57`. A pass/fail gate, not a
 cost term, that a third policy or a new curve round would have to pass before joining the
 `starter`/`draftable` comparison. Spec written and saved before measuring:
-`docs/superpowers/specs/2026-12-17-flat-top-gate.md` (it also predicted the failure from
-the 12-17 figures). **Result: acceptance failed on 2026, nothing adopted.** `top10_cost`,
+`docs/superpowers/specs/2026-12-17-flat-top-gate.md` (it predicted acceptance 2, half
+passing, from the 12-17 figures; acceptance 3, starter rejected, was not predicted).
+**Result: acceptance failed on 2026, nothing adopted.** `top10_cost`,
 `choose_policy`, `market/2026.yaml` and the pick (starter) are unchanged. The flat-top
 hole is still open.
 
@@ -94,7 +95,17 @@ hole is still open.
   room paid, so a spread band rejects starter itself, and starter squeezed to half its
   spread lands inside the band. An order gate can't tell them apart (same order by
   construction). No band passes starter and rejects half without also rejecting a board
-  with exactly the paid spread. Draftable puts the ten in the same order as starter.
+  with exactly the paid spread. Draftable and starter have the same tau (+0.364) and the
+  same order error (3.40); the same order is inferred from that, not checked.
+- **Rules for any future gate** (Ultron's 12-17 review, board 413f46c0): it uses the
+  tie-keeping cut, `fit.top_by_price`, not `score_fit`'s first ten. In 2026 places 9 to 11
+  tie at $30, so in the 2026 check pool order picked two of the three (under
+  `top_by_price`, k = 10 is 11 players). The starter reference in the 2026 check is starter on the
+  current curves (`calibration/2025.yaml`), the same curves as every board in it; a gate
+  for a new curve round names whose curves the reference uses in its spec, before
+  measuring. Also list the figures earlier results already bound before fixing a
+  threshold: the 12-17 ladder terms bounded starter's ratio to 0.92 to 2.89 (the spec's
+  review notes show how).
 - **Next, if Jeff and Ultron want it:** John's alternative in the spec, a top set chosen
   by a pre-auction order and wider than ten (not measured, by the brief). It needs its own
   spec first.
@@ -102,6 +113,11 @@ hole is still open.
   (`tests/test_fit.py`, monkeypatched); L2 a dated result line under Status in the 12-17
   spec; L3 `order_error` rounds board $ to cents before ordering ties (docstring says so;
   the 12-17 2026 table is unchanged by it).
+- **Ultron's lows on 9a89dd35 (board 413f46c0), wording only, staged on
+  `john/gate-wording`:** the Result paragraph now says which failure was predicted, the
+  same-order claim is labelled inferred, the 12-17 spec's Status line no longer covers its
+  dated Result line, and the gate spec has dated review notes below "Result" (the
+  0.92-2.89 bound, the $30 tie, the starter reference's curves).
 
 ## LADDER AND ORDER TERMS 2026-12-17: in `main` as `6f55c57` (board 2c91eac2)
 
