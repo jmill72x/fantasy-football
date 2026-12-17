@@ -637,9 +637,10 @@ def _value_pool(lg, args):
         for r in reports:
             unmatched = total_prices - r["n"]
             print("  %-10s n=%d of %d prices (%d unmatched)  mae=$%.2f rmse=$%.2f "
-                  "top10_mae=$%.2f top10_bias=$%+.2f"
+                  "top10_mae=$%.2f top10_bias=$%+.2f ladder=$%.2f order=$%.2f"
                   % (r["policy"], r["n"], total_prices, unmatched,
-                     r["mae"], r["rmse"], r["top10_mae"], r["top10_bias"]))
+                     r["mae"], r["rmse"], r["top10_mae"], r["top10_bias"],
+                     r["top10_ladder"], r["top10_order"]))
         print("  chosen: %s\n" % policy)
 
         chosen_report = [r for r in reports if r["policy"] == policy][0]
@@ -1270,9 +1271,11 @@ def cmd_fit_market(args):
     for name in sorted(diagnostics["policies"]):
         r = diagnostics["policies"][name]
         print("    %-9s n=%d mae=%.4f rmse=%.4f top10_mae=%.4f "
-              "top10_bias=%+.4f top10_cost=%.4f"
+              "top10_bias=%+.4f top10_ladder=%.4f top10_order=%.4f "
+              "top10_cost=%.4f"
               % (name, r["n"], r["mae"], r["rmse"], r["top10_mae"],
-                 r["top10_bias"], r["top10_cost"]))
+                 r["top10_bias"], r["top10_ladder"], r["top10_order"],
+                 r["top10_cost"]))
     for line in format_policy_k(diagnostics["policy_k"]):
         print(line)
     print("  curve: a=%.4f b=%.4f from %d observations"

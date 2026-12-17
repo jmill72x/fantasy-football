@@ -10,14 +10,18 @@ diagnostics:
       rmse: 5.9484
       top10_bias: -9.2624
       top10_cost: 18.5247
+      top10_ladder: 1.5169
       top10_mae: 9.2624
+      top10_order: 3.4
     starter:
       mae: 4.4154
       n: 156
       rmse: 7.1212
       top10_bias: 4.1025
       top10_cost: 13.2633
+      top10_ladder: 6.417
       top10_mae: 9.1609
+      top10_order: 3.4
   policy_k:
     all:
     - cutoff: 30.0
@@ -228,6 +232,6 @@ evidence:
   projections_year_source: projections file path
   set: null
   tqb_starters: identity/tqb-2026-starters.yaml
-fitted_on: '2026-12-16'
+fitted_on: '2026-12-17'
 policy: starter
 season: 2026

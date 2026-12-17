@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1497` passed
+- full_suite: `1507` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -66,9 +66,54 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## POLICY K TABLE 2026-12-16: staged on `john/policy-gate-k` (board 342594d4, reporting half)
+## LADDER AND ORDER TERMS 2026-12-17: staged on `john/policy-followups` (board 2c91eac2)
 
-Worktree `~/Projects/.worktrees/ff-policy-gate`, off `60881a3`. **Reporting only: the rule
+Worktree `~/Projects/.worktrees/ff-policy-followups`, off `cab5f26`. Ultron's 12-16 review
+asked for a sorted-ladder term and a rank-order term in `top10_cost` so a flat top can't
+win. The terms, their weights and what counts as passing were written down before any
+2026 number was computed: `docs/superpowers/specs/2026-12-17-top10-ladder-order-terms.md`
+(with a same-day amendment, also written before measuring). **Result: the terms failed on
+2026 and were not added to the rule. `top10_cost` is still mae + |bias|, the pick is still
+starter, and the margin is still 5.2614. The flat-top hole is still open.**
+
+- **The terms** (`fit.ladder_error`, `fit.order_error`, in dollars, over the rule's ten):
+  the ladder term compares the shape (both sides sorted, each side's mean removed); the
+  order term is the prices paid in the board's order against the prices paid sorted, with
+  tied board values put in the worst order. Both are 0 for the prices paid plus a
+  constant. `score_fit` reports them, and `fit-market` records them in
+  `diagnostics.policies` (`top10_ladder`, `top10_order`) and prints them. They are
+  recorded beside the cost, not added to it.
+- **Spec test 1 (made-up top ten) passes** (`tests/test_top10_terms.py`). The candidate
+  cost (mae + |bias| + ladder + order) beats the flat, half-compressed and reversed
+  boards. It charges compression twice, the way bias is charged twice.
+- **Spec tests 2 and 3 on 2026 fail** (`poc/top10_terms_check.py`, aggregates only):
+
+  | rule's ten | mae | bias | ladder | order | rule cost | candidate cost |
+  |---|---|---|---|---|---|---|
+  | starter | 9.16 | +4.10 | 6.42 | 3.40 | 13.26 | 23.08 |
+  | draftable | 9.26 | -9.26 | 1.52 | 3.40 | 18.52 | 23.44 |
+  | flat (each at the ten's mean price paid) | 3.40 | 0.00 | 3.40 | 6.80 | 3.40 | 13.60 |
+  | starter compressed by half, recentred | 3.93 | 0.00 | 1.84 | 3.40 | 3.93 | 9.17 |
+
+  **In plain terms:** the ten highest prices paid are bunched (mean absolute deviation
+  $3.40), so a board that prices all ten the same is only a few dollars off. Neither the
+  shape nor the order of the top ten moves enough money to catch it. Under the candidate,
+  starter would still win over draftable, but only by 0.36 (5.26 today). Starter's top is
+  too steep (ladder 6.42), while draftable's top is about the right shape but sits $9.26
+  low.
+- **What is still needed before a third policy or a curve round:** a gate fixed before
+  it is measured. The flat board above knows the prices it is scored on, so it stands for
+  an in-sample fit, which is how a calibrated policy would be made. Options, for Jeff and
+  Ultron (board 4247bd79 holds the related calls): a scale-free order gate (no worse
+  rank correlation than starter's), a spread gate (the top's spread within a set band of
+  the spread paid), or a top set chosen by a pre-auction order (wider than the
+  price-picked ten). None of these was measured here.
+- **Not changed:** `policy_k_record` (still mae + |bias|, for the |bias|-weight call).
+  `poc/loo_top10_stability.py` is the 08-30 curve gate with its own pinned figures.
+
+## POLICY K TABLE 2026-12-16: in `main` as `cab5f26` (board 342594d4, reporting half)
+
+Built in worktree `~/Projects/.worktrees/ff-policy-gate`, off `60881a3`. **Reporting only: the rule
 (`choose_policy`, `top10_cost`, fixed top 10 by price) is unchanged** until Jeff makes the
 two calls below. The refit of `market/2026.yaml` added `diagnostics.policy_k` and changed
 nothing else (same curve, same `policy: starter`, same figures; 184 lines added, none
@@ -121,8 +166,9 @@ removed).
 
 From Ultron's 12-16 methods review of `choose_policy`/`top10_cost`: the pick (starter) is
 probably right, but the rule isn't reusable as it stands. **The decision rule is
-unchanged**; it waits on Jeff's two calls from that review and on board items 342594d4 and
-2c91eac2 (the k table above is 342594d4's reporting half). The
+unchanged**; it waits on Jeff's calls from that review (board 4247bd79) and on board item
+342594d4 (the k table above is its reporting half). 2c91eac2's terms were tested on 12-17
+and failed ("LADDER AND ORDER TERMS" above). The
 refit changed neither the curve nor the policy (same `a`, `b`, `policy: starter`, same
 top-level diagnostics; only new fields).
 
@@ -2812,8 +2858,9 @@ present and tie-free). **Do not re-point those assertions at the live file.**
   (the dead mae tie-break, the mutate-the-pool side effect, the stale pinned figures) and
   the measurement Ultron asked for are done in "POLICY RECORD" at the top. Still open: the
   rule itself (the weight on |bias|, ranking the ten by price, k=10), waiting on Jeff's two
-  calls from that review and board items 342594d4 and 2c91eac2; and the latent gaming hole (no spread or
-  ordering term), before any third policy joins `POLICIES`.
+  calls from that review (board 4247bd79) and board item 342594d4; and the latent gaming
+  hole, before any third policy joins `POLICIES`. The ladder and order terms (2c91eac2)
+  were tested on 2026-12-17 and do not close it ("LADDER AND ORDER TERMS" at the top).
 
 ## THE YEAR'S LESSONS, BAKED IN (2026-08-27)
 
@@ -3046,7 +3093,9 @@ codebase's signature failure in miniature. **Fix the numbers or drop them.**
 **Latent gaming hole:** `top10_cost` has no term for spread or ordering fidelity. A future
 third policy that compresses the top AND recenters it (bias ~0, mae ~ spread) would beat
 starter while destroying discrimination among the best players. Harmless while POLICIES is
-(starter, draftable); a trap the day a "calibrated" policy is added.
+(starter, draftable); a trap the day a "calibrated" policy is added. (2026-12-17: the
+ladder and order terms Ultron proposed for it were tested and failed on 2026; still open,
+see "LADDER AND ORDER TERMS" at the top.)
 
 ### SECOND LEAGUE — what silently produces a plausible wrong board
 

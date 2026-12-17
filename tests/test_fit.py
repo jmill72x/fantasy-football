@@ -229,9 +229,14 @@ def test_pools_with_no_matched_prices_report_zero_not_a_fake_average():
             assert stats["mae"] == 0.0
 
 
-def _report(policy, top10_mae, top10_bias, mae=5.0):
+def _report(policy, top10_mae, top10_bias, mae=5.0, top10_ladder=0.0,
+            top10_order=0.0):
+    # Ladder and order default to 0 so these tests isolate the mae + |bias|
+    # part of top10_cost; tests/test_top10_terms.py covers the other two.
     return {"policy": policy, "n": 100, "mae": mae, "rmse": mae * 1.5,
-            "top10_mae": top10_mae, "top10_bias": top10_bias, "by_pool": {}}
+            "top10_mae": top10_mae, "top10_bias": top10_bias,
+            "top10_ladder": top10_ladder, "top10_order": top10_order,
+            "by_pool": {}}
 
 
 def test_top10_cost_charges_systematic_error_twice_and_noise_once():
@@ -328,6 +333,8 @@ def test_the_persisted_2026_policy_record_picks_the_persisted_policy():
     # rounded figures may differ in the last place.
     for r in reports:
         assert abs(r["top10_cost"] - (r["top10_mae"] + abs(r["top10_bias"]))) < 2e-4
+        # Recorded beside the cost, not in it (board 2c91eac2).
+        assert r["top10_ladder"] >= 0 and r["top10_order"] >= 0
     best = min(reports, key=lambda r: r["top10_cost"])
     assert best["policy"] == diag_doc["policy"]
     chosen = recs[diag_doc["policy"]]
@@ -377,7 +384,8 @@ def test_an_exact_cost_tie_goes_to_the_first_policy(monkeypatch):
     def fake_score(lg, pool, prices, policy):
         mae = 9.0 if policy == POLICIES[0] else 1.0
         return {"policy": policy, "n": 5, "mae": mae, "rmse": mae,
-                "top10_mae": 5.0, "top10_bias": 1.0, "by_pool": {}}
+                "top10_mae": 5.0, "top10_bias": 1.0, "top10_ladder": 0.5,
+                "top10_order": 0.5, "by_pool": {}}
     monkeypatch.setattr(fit_mod, "score_fit", fake_score)
     best, _ = choose_policy(LG, pool, load_prices(PRICES))
     assert best == POLICIES[0]

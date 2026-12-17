@@ -72,7 +72,7 @@ def test_the_model_records_both_policies_and_the_margin(tmp_path):
     assert set(diag["policies"]) == set(POLICIES)
     for rec in diag["policies"].values():
         assert set(rec) == {"n", "mae", "rmse", "top10_mae", "top10_bias",
-                            "top10_cost"}
+                            "top10_ladder", "top10_order", "top10_cost"}
     chosen = diag["policies"][m.policy]
     assert chosen["top10_mae"] == diag["top10_mae"]
     assert chosen["top10_bias"] == diag["top10_bias"]

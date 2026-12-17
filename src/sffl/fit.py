@@ -388,7 +388,8 @@ def score_fit(lg, pool, prices, policy):
     if not pairs:
         return {"policy": policy, "n": 0, "mae": float("inf"),
                 "rmse": float("inf"), "top10_mae": float("inf"),
-                "top10_bias": float("inf"), "by_pool": by_pool, "rows": []}
+                "top10_bias": float("inf"), "top10_ladder": float("inf"),
+                "top10_order": float("inf"), "by_pool": by_pool, "rows": []}
 
     errs = [abs(model - actual) for model, actual in pairs]
     sq = [(model - actual) ** 2 for model, actual in pairs]
@@ -405,6 +406,10 @@ def score_fit(lg, pool, prices, policy):
         # "wrong in one direction" at the top of the board, which top10_mae
         # cannot distinguish and which choose_policy must - see its docstring.
         "top10_bias": sum(m - a for m, a in top) / len(top),
+        # Shape and order of the same ten (board 2c91eac2): see ladder_error,
+        # order_error and top10_cost.
+        "top10_ladder": ladder_error(top),
+        "top10_order": order_error(top),
         "by_pool": by_pool,
         # (key, model $, paid $) per matched player, in pool order: what
         # policy_k_record re-cuts at other k. Not written to diagnostics.
@@ -412,12 +417,60 @@ def score_fit(lg, pool, prices, policy):
     }
 
 
+def ladder_error(pairs):
+    """Mean error in the SHAPE of a set of (model $, paid $) pairs.
+
+    Both sides are sorted descending and each has its own mean taken off,
+    then compared position by position. Who is where does not matter, and
+    neither does a uniform shift (that is bias, already in top10_cost). A
+    board equal to the prices paid plus a constant scores 0; a flat board
+    scores the prices' mean absolute deviation. Board 2c91eac2; the spec is
+    docs/superpowers/specs/2026-12-17-top10-ladder-order-terms.md.
+    """
+    if not pairs:
+        return float("inf")
+    m = sorted((p[0] for p in pairs), reverse=True)
+    a = sorted((p[1] for p in pairs), reverse=True)
+    m_bar, a_bar = sum(m) / len(m), sum(a) / len(a)
+    return sum(abs((x - m_bar) - (y - a_bar)) for x, y in zip(m, a)) / len(m)
+
+
+def order_error(pairs):
+    """Dollar cost of the board's ORDER over (model $, paid $) pairs.
+
+    The prices paid, taken in the board's order (highest model $ first),
+    against the prices paid sorted descending: the mean absolute difference.
+    The board's scale does not enter, only its ranking. Tied model values
+    get no credit: tied players are put in the worst order (cheaper paid
+    price first), so a flat board scores as badly as a reversed one and
+    the result never depends on pool order. Board 2c91eac2.
+    """
+    if not pairs:
+        return float("inf")
+    in_board_order = [a for _, a in sorted(pairs, key=lambda p: (-p[0], p[1]))]
+    best = sorted((p[1] for p in pairs), reverse=True)
+    return sum(abs(x - y) for x, y in zip(in_board_order, best)) / len(best)
+
+
 def top10_cost(report):
     """Rank policies by top-10 error with one-way error counted twice.
 
     mae already holds the bias once; adding |bias| counts it again, so pure
     noise is charged once and pure one-way error twice. The weight of 1 on
-    |bias| is a judgement, not a derivation.
+    |bias| is a judgement, not a derivation, and is Jeff's open call (board
+    4247bd79).
+
+    THE FLAT-TOP HOLE IS STILL OPEN. Board 2c91eac2 (2026-12-17) tested
+    adding `ladder_error` and `order_error` here, weight 1 each, as
+    pre-registered in
+    docs/superpowers/specs/2026-12-17-top10-ladder-order-terms.md. They
+    close the hole on a made-up top ten (tests/test_top10_terms.py) but
+    NOT on 2026: the ten highest prices paid are bunched (mean absolute
+    deviation $3.40), so a flat board at their mean costs 13.60 with the
+    terms against starter's 23.08 (NEXT.md "LADDER AND ORDER TERMS"). By the
+    spec they were not adopted. They are recorded beside this cost
+    (`policy_record`), not added to it. Any third policy or curve round
+    still needs a gate written before it is measured.
 
     WHY IT EXISTS (08-27 figures, from the 2026 prices BEFORE the 08-30
     isotonic curves; no current run produces them). `draftable` had the lower
@@ -488,6 +541,8 @@ def policy_record(reports, policy):
             "rmse": round(r["rmse"], 4),
             "top10_mae": round(r["top10_mae"], 4),
             "top10_bias": round(r["top10_bias"], 4),
+            "top10_ladder": round(r["top10_ladder"], 4),
+            "top10_order": round(r["top10_order"], 4),
             "top10_cost": round(top10_cost(r), 4),
         }
     return {"policies": out,
