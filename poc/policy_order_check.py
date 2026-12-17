@@ -41,7 +41,9 @@ CONSENSUS = "data/extracts/Fantasy Pros/2026/FantasyPros_2026_Draft_ALL_Rankings
 CURVES = "calibration/2025.yaml"
 PRICES = "data/league/auction-rosters-2026.csv"
 TQB = "identity/tqb-2026-starters.yaml"
-KS = (10, 16, 20)
+# fit-market's k table (fit.K_TABLE, board 342594d4), plus 20 from the
+# 12-16 run this script was first written for.
+KS = (10, 12, 16, 20, 24)
 
 
 def _canon(aliases, name):

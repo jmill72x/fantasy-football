@@ -16,7 +16,8 @@ import warnings
 from sffl.calibrate import load_curves
 from sffl.fit import (DEFAULT_TQB_STARTERS, SeasonMismatchError,
                       UnverifiedPricesSeasonWarning, choose_policy,
-                      load_prices, policy_record)
+                      format_policy_k, load_prices, policy_k_record,
+                      policy_record)
 from sffl.identity import NFL_TEAMS, normalize_name
 from sffl.league import load_league
 from sffl.market import assign_expected_prices, fit_price_curve
@@ -1205,6 +1206,11 @@ def cmd_fit_market(args):
     # 2026-12-16). The top-level mae/top10_* stay the chosen policy's, which
     # is what Key & Intel and NEXT.md's facts block read.
     diagnostics.update(policy_record(reports, policy))
+    # Both policies at k = 10, 12, 16, 24, round one apart from the open
+    # auction, and whether the pick flips (board 342594d4). Reporting only:
+    # `policy` above is still choose_policy's.
+    diagnostics["policy_k"] = policy_k_record(reports, policy,
+                                              prices.round_one)
     # The Key & Intel page's Team QB caveat, measured here on the prices
     # this model is fitted from. A board that applies the model has no prices
     # of its own to measure it with (off-season item 5, 2026-12-16).
@@ -1267,6 +1273,8 @@ def cmd_fit_market(args):
               "top10_bias=%+.4f top10_cost=%.4f"
               % (name, r["n"], r["mae"], r["rmse"], r["top10_mae"],
                  r["top10_bias"], r["top10_cost"]))
+    for line in format_policy_k(diagnostics["policy_k"]):
+        print(line)
     print("  curve: a=%.4f b=%.4f from %d observations"
           % (curve[0], curve[1], len(pairs)))
     return 0
@@ -1345,6 +1353,19 @@ def cmd_score_auction(args):
     from sffl import bidguide
     print("")
     for line in bidguide.format_score(bidguide.score(rows)):
+        print(line)
+    # Both replacement policies against these prices at k = 10, 12, 16, 24,
+    # round one apart from the open auction (board 342594d4). MY$ only, as
+    # fit-market's choice is made; on a copy, because score_fit re-values
+    # the pool it is given and the board above is the persisted policy's.
+    import copy
+    from sffl.fit import POLICIES, score_fit
+    print("\nreplacement policies vs these prices (MY$; the model's own "
+          "policy is %s):" % market.policy)
+    reports = [score_fit(lg, copy.deepcopy(pool), prices, p)
+               for p in POLICIES]
+    for line in format_policy_k(policy_k_record(reports, market.policy,
+                                                prices.round_one)):
         print(line)
     return 0
 

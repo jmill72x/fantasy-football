@@ -89,6 +89,15 @@ class PriceMap(dict):
 
     `.source_path` is the file it all came from, so a consumer can name it
     without being handed the path separately.
+
+    `.round_one` is the set of keys whose price is a round-one slot bid: the
+    row holding the key's price has `pick_order` 1. Round one is the silent
+    auction (sealed bids, $26 floor, highest of twelve wins), so those prices
+    are formed differently from the open auction's (round 2+) and are
+    reported apart from them (board 342594d4). Each franchise's pick_order 1
+    row is its silent pick in both priced years (2025: 12 of 12, 2026: 12 of
+    12, matched against data/league/silent-auction-bids.csv). `None` when the
+    file has no pick_order column: unknown, not "no round one".
     """
 
     def __init__(self, *args, **kwargs):
@@ -96,6 +105,7 @@ class PriceMap(dict):
         self.total_rows = 0
         self.season_verified = None
         self.source_path = None
+        self.round_one = None
 
 
 def tqb_starters_season(path):
@@ -318,7 +328,11 @@ def load_prices(path, alias_path=DEFAULT_ALIASES,
     if season is not None:
         out.season_verified = bool(declared) and declared[0] is not None
     with open(path, newline="") as fh:
-        for row in csv.DictReader(fh):
+        reader = csv.DictReader(fh)
+        has_order = "pick_order" in (reader.fieldnames or ())
+        if has_order:
+            out.round_one = set()
+        for row in reader:
             name = normalize_name(row["player_as_written"])
             if not name:
                 continue
@@ -330,10 +344,16 @@ def load_prices(path, alias_path=DEFAULT_ALIASES,
             if team is not None:
                 name = normalize_name(team)
             price = float(row["price"])
-            if name in out:
-                out[name] = max(out[name], price)
-            else:
-                out[name] = price
+            if name in out and out[name] >= price:
+                continue
+            out[name] = price
+            if has_order:
+                # The key's round follows the row that holds its price (a
+                # Team QB unit can carry a slot bid and a cheaper backup).
+                if (row.get("pick_order") or "").strip() == "1":
+                    out.round_one.add(name)
+                else:
+                    out.round_one.discard(name)
     return out
 
 
@@ -347,11 +367,13 @@ def score_fit(lg, pool, prices, policy):
     assign_dollars(lg, pool)
 
     pairs = []
+    rows = []
     by_pool_pairs = dict((name, []) for name in POOLS)
     for p in pool:
         key = normalize_name(p.name)
         if key in prices:
             pairs.append((p.stats["_dollars"], prices[key]))
+            rows.append((key, p.stats["_dollars"], prices[key]))
             by_pool_pairs[_pool_of(p.pos)].append(
                 (p.stats["_dollars"], prices[key]))
 
@@ -366,7 +388,7 @@ def score_fit(lg, pool, prices, policy):
     if not pairs:
         return {"policy": policy, "n": 0, "mae": float("inf"),
                 "rmse": float("inf"), "top10_mae": float("inf"),
-                "top10_bias": float("inf"), "by_pool": by_pool}
+                "top10_bias": float("inf"), "by_pool": by_pool, "rows": []}
 
     errs = [abs(model - actual) for model, actual in pairs]
     sq = [(model - actual) ** 2 for model, actual in pairs]
@@ -384,6 +406,9 @@ def score_fit(lg, pool, prices, policy):
         # cannot distinguish and which choose_policy must - see its docstring.
         "top10_bias": sum(m - a for m, a in top) / len(top),
         "by_pool": by_pool,
+        # (key, model $, paid $) per matched player, in pool order: what
+        # policy_k_record re-cuts at other k. Not written to diagnostics.
+        "rows": rows,
     }
 
 
@@ -423,6 +448,8 @@ def top10_cost(report):
 
     Ten is also few: one player moves the bias by a tenth of his error.
     starter's bias is +$4.10 at the top 10 and -$1.39 at the top 16.
+    `policy_k_record` reports both policies at k = 10, 12, 16, 24 with ties
+    kept and round one apart (diagnostics.policy_k); it does not feed this.
 
     Neither direction of error averages out. Under-pricing the top loses
     those players to the room; over-pricing it wins them at the winner's
@@ -465,6 +492,183 @@ def policy_record(reports, policy):
         }
     return {"policies": out,
             "top10_cost_margin": round(top10_cost_margin(reports, policy), 4)}
+
+
+# The k at which policy_k_record re-cuts the top of the board (board 342594d4).
+# 10 is the rule's; 12 is one round-one slot per franchise; 16 and 24 are where
+# the 12-16 review saw starter's top bias change sign (+$4.10 at 10, -$1.39 at
+# 16) and two rounds' worth of the room.
+K_TABLE = (10, 12, 16, 24)
+
+
+def top_by_price(rows, k):
+    """The top k of `rows` by price paid, keeping every tie at the cutoff.
+
+    `rows` are (key, model, paid). `score_fit` takes exactly ten, so when the
+    tenth and eleventh prices are equal (2026: three players at $30) the order
+    of the pool decides who is in, which is no fact about the auction. Here
+    the cutoff is the k-th highest price and every row at or above it is in,
+    so the set can be larger than k and never depends on pool order.
+    Returns (top rows, cutoff price); (all rows, lowest price) when there
+    are k or fewer, and ([], None) when there are none.
+    """
+    if not rows:
+        return [], None
+    ranked = sorted(rows, key=lambda r: -r[2])
+    if len(ranked) <= k:
+        return ranked, ranked[-1][2]
+    cutoff = ranked[k - 1][2]
+    return [r for r in ranked if r[2] >= cutoff], cutoff
+
+
+def _error_summary(rows):
+    """n, mae, signed bias (model minus paid), cost (mae + |bias|), under."""
+    errs = [m - a for _, m, a in rows]
+    if not errs:
+        return {"n": 0, "mae": None, "bias": None, "cost": None, "under": 0}
+    mae = sum(abs(e) for e in errs) / len(errs)
+    bias = sum(errs) / len(errs)
+    return {"n": len(errs), "mae": round(mae, 4), "bias": round(bias, 4),
+            "cost": round(mae + abs(bias), 4),
+            "under": sum(1 for e in errs if e < 0)}
+
+
+def _compare(by_policy, keys):
+    """Both policies scored on the same set of keys, and which costs less.
+
+    An exact tie goes to the first of POLICIES, as in choose_policy.
+    """
+    out = {}
+    for policy in POLICIES:
+        rows = [r for r in by_policy[policy] if r[0] in keys]
+        out[policy] = _error_summary(rows)
+    scored = [p for p in POLICIES if out[p]["cost"] is not None]
+    if not scored:
+        out["pick"], out["margin"] = None, None
+        return out
+    costs = sorted((out[p]["cost"], POLICIES.index(p), p) for p in scored)
+    out["pick"] = costs[0][2]
+    out["margin"] = (round(costs[1][0] - costs[0][0], 4)
+                     if len(costs) > 1 else 0.0)
+    out["flip_weight"], out["flips_when"] = None, None
+    if len(costs) > 1:
+        # cost = mae + w * |bias|, w = 1 today. The w at which the two
+        # policies tie, when one has the lower mae and the other the lower
+        # |bias|; None when one is ahead on both (it wins at every w).
+        # flips_when says on which side of that w the runner-up wins.
+        a, b = out[costs[0][2]], out[costs[1][2]]
+        d_mae = a["mae"] - b["mae"]
+        d_bias = abs(a["bias"]) - abs(b["bias"])
+        if d_mae * d_bias < 0:
+            out["flip_weight"] = round(abs(d_mae / d_bias), 4)
+            out["flips_when"] = "below" if d_mae > 0 else "above"
+    return out
+
+
+def policy_k_record(reports, policy, round_one, ks=K_TABLE):
+    """Both policies' top-k error at several k: the report for board 342594d4.
+
+    REPORTING ONLY. It does not change what choose_policy picks or how
+    top10_cost scores; `rule_pick` is that pick, copied in. It exists so
+    Jeff's two open calls (which miss at the top hurts more, and whether
+    round-one slot bids count) can be made from numbers:
+
+    - `all`: every priced player; the top set at each k is chosen by price
+      with ties at the cutoff kept (`top_by_price`), and `round_one` says how
+      many of it were round-one slot bids.
+    - `open_auction`: the same, over the round 2+ prices only.
+    - `round_one`: the slot bids on their own (all of them, no k).
+    - `pick_flips`: True when the pick on `all` differs across k or from the
+      rule's pick, i.e. the choice depends on where the top is cut.
+
+    `reports` are score_fit's, one per policy, each with its `rows`; the set
+    of priced keys is the same for both, so each k's set is too. `round_one`
+    is `PriceMap.round_one` (None when the prices file cannot say; then the
+    split sections are None). Rounded to 4 places for `diagnostics`.
+    """
+    by_policy = dict((r["policy"], r.get("rows") or []) for r in reports)
+    base = by_policy[POLICIES[0]]
+
+    def by_k(rows, count_round_one):
+        out = []
+        for k in ks:
+            top, cutoff = top_by_price(rows, k)
+            keys = set(r[0] for r in top)
+            entry = {"k": int(k), "n": len(top), "cutoff": cutoff}
+            if count_round_one:
+                entry["round_one"] = len(keys & round_one)
+            entry.update(_compare(by_policy, keys))
+            out.append(entry)
+        return out
+
+    record = {"rule_pick": policy, "ks": [int(k) for k in ks],
+              "all": by_k(base, round_one is not None)}
+    if round_one is None:
+        record["open_auction"] = None
+        record["round_one"] = None
+    else:
+        open_rows = [r for r in base if r[0] not in round_one]
+        record["open_auction"] = by_k(open_rows, False)
+        slot_keys = set(r[0] for r in base if r[0] in round_one)
+        record["round_one"] = dict(n=len(slot_keys),
+                                   **_compare(by_policy, slot_keys))
+    picks = set(e["pick"] for e in record["all"] if e["pick"] is not None)
+    record["pick_flips"] = bool(picks - {policy})
+    return record
+
+
+def format_policy_k(record):
+    """Lines for the terminal: the k table, the split, and the flip flag."""
+    lines = ["  top-k by price paid (ties at the cutoff kept); cost = mae + "
+             "|bias| (weight 1), bias = model minus paid; rule's pick (fixed "
+             "top 10): %s" % record["rule_pick"]]
+
+    def row(label, e):
+        parts = []
+        for p in POLICIES:
+            s = e[p]
+            if s["cost"] is None:
+                parts.append("%s -" % p)
+                continue
+            parts.append("%s mae %5.2f bias %+6.2f (%d/%d under) cost %5.2f"
+                         % (p, s["mae"], s["bias"], s["under"], s["n"],
+                            s["cost"]))
+        pick = ("-> %s by %.2f" % (e["pick"], e["margin"])
+                if e["pick"] else "-> none")
+        if e.get("flip_weight") is not None:
+            other = [p for p in POLICIES if p != e["pick"]][0]
+            pick += " (%s if the |bias| weight is %s %.2f)" % (
+                other, e["flips_when"], e["flip_weight"])
+        elif e["pick"]:
+            pick += " (at every |bias| weight)"
+        return "    %s  %s  %s" % (label, "  ".join(parts), pick)
+
+    def table(title, entries):
+        lines.append("  %s:" % title)
+        for e in entries:
+            cut = ("$%g" % e["cutoff"]) if e["cutoff"] is not None else "-"
+            extra = (", %d round one" % e["round_one"]
+                     if "round_one" in e else "")
+            lines.append(row("k=%-2d n=%-2d (>= %s%s)" % (e["k"], e["n"], cut,
+                                                          extra), e))
+
+    table("all priced", record["all"])
+    if record["round_one"] is None:
+        lines.append("  round one vs open auction: the prices file has no "
+                     "pick_order column, so they cannot be told apart")
+    else:
+        r1 = record["round_one"]
+        lines.append("  round-one slot bids (sealed, $26 floor):")
+        lines.append(row("n=%-2d" % r1["n"], r1))
+        table("open auction (round 2+) only", record["open_auction"])
+    if record["pick_flips"]:
+        picks = ", ".join("k=%d %s" % (e["k"], e["pick"])
+                          for e in record["all"])
+        lines.append("  PICK FLIPS ACROSS K: %s (rule: %s). Where the top is "
+                     "cut decides the policy." % (picks, record["rule_pick"]))
+    else:
+        lines.append("  pick holds at every k: %s" % record["rule_pick"])
+    return lines
 
 
 def order_check(pool, prices, rank_of, k=10):

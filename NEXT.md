@@ -20,12 +20,15 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - market_team_qb: `21` units, MY$ mae `7.7886`
 - market_draftable: top10 mae `9.2624`, top10 bias `-9.2624`, mae `3.9878`
 - market_policy_margin: `5.2614`
+- market_policy_k_picks: `starter` `starter` `starter` `starter`
+- market_policy_k_flips: `no`
+- market_round_one: `12` slot bids, pick `starter`
 - isotonic_stats: `pass_cmp`, `rec_ct`, `rec_yds`, `rush_yds`
 - interpolated_stats: `def_pa`, `def_ya`, `pass_yds`
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1479` passed
+- full_suite: `1497` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -63,13 +66,63 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## POLICY RECORD 2026-12-16: staged on `john/policy-record-1216` (boards d3cbb81b, 6880bcee)
+## POLICY K TABLE 2026-12-16: staged on `john/policy-gate-k` (board 342594d4, reporting half)
+
+Worktree `~/Projects/.worktrees/ff-policy-gate`, off `60881a3`. **Reporting only: the rule
+(`choose_policy`, `top10_cost`, fixed top 10 by price) is unchanged** until Jeff makes the
+two calls below. The refit of `market/2026.yaml` added `diagnostics.policy_k` and changed
+nothing else (same curve, same `policy: starter`, same figures; 184 lines added, none
+removed).
+
+- **What it prints and records** (`fit.policy_k_record` / `format_policy_k`; `fit-market`
+  output and `diagnostics.policy_k`; `score-auction` output, both policies valued on copies
+  of the board): both policies' mae, signed bias, how many under-priced, and cost (mae +
+  |bias|) at k = 10, 12, 16, 24 (`fit.K_TABLE`); the pick at each k, its margin, and the
+  |bias| weight at which it would flip; `pick_flips`, true when any k picks differently from
+  the rule.
+- **The top set** is cut by price with every tie at the k-th price kept
+  (`fit.top_by_price`), so k=10 is 11 players in 2026 (three at $30) and pool order no
+  longer decides who is in.
+- **Round one apart:** `PriceMap.round_one` is the set of `pick_order` 1 prices, each
+  franchise's silent-auction pick (12 of 12 in both 2025 and 2026, checked against
+  `silent-auction-bids.csv`). The record scores the 12 slot bids on their own and re-runs
+  the k table over the open-auction (round 2+) prices only. A prices file with no
+  `pick_order` says it cannot split them.
+- **2026, current curves (aggregates; cost = mae + |bias|):**
+
+  | top set | n | starter mae / bias | draftable mae / bias (under) | pick, margin |
+  |---|---|---|---|---|
+  | all, k=10 (>= $30) | 11 (9 round one) | 9.56 / +2.50 | 9.81 / -9.81 (11/11) | starter, 7.55 |
+  | all, k=12 (>= $29) | 13 (9) | 9.34 / +0.86 | 10.17 / -10.17 (13/13) | starter, 10.14 |
+  | all, k=16 (>= $26) | 16 (12) | 9.68 / -1.39 | 10.61 / -10.61 (16/16) | starter, 10.15 |
+  | all, k=24 (>= $20) | 28 (12) | 9.58 / -1.21 | 8.80 / -8.21 (26/28) | starter, 6.23 (draftable below weight 0.11) |
+  | round one only | 12 | 10.02 / +0.22 | 10.31 / -10.31 (12/12) | starter, 10.37 |
+  | open, k=10 (>= $23) | 10 | 9.95 / -6.36 | 9.84 / -9.84 (10/10) | starter, 3.38 (draftable below 0.03) |
+  | open, k=12/16 (>= $20) | 16 | 9.24 / -2.28 | 7.67 / -6.65 (14/16) | starter, 2.79 (draftable below 0.36) |
+  | open, k=24 (>= $11) | 29 | 8.51 / -0.51 | 5.92 / -3.15 (20/29) | starter, 0.05 (draftable below 0.98) |
+
+  **The pick does not flip across k** (by price paid, ties kept): starter at every k, and
+  on the round-one bids alone. It is solid where round one dominates the top; in the open
+  auction it rests on the |bias| weight. There draftable has the lower mae from k=12 on and
+  starter wins only because draftable misses one way; at k=24 the margin is 0.05.
+  `poc/policy_order_check.py` now also runs k=12 and 24: by the vendor's pre-auction order
+  starter wins at every k but only for a |bias| weight above 0.02 to 0.48; by the consensus
+  order draftable wins at k=10, 12, 16 and 20 and starter at k=24 (by 0.18).
+- **Jeff's two calls, unchanged, now with numbers:** (1) which miss at the top hurts more,
+  over-pricing (starter: you pay the winner's price) or under-pricing (draftable: the room
+  takes the player); this is the |bias| weight, and below about 0.1 to 0.4 the open-auction
+  pick turns to draftable. (2) Whether round-one slot bids count: with them in, starter
+  wins clearly; scored on the open auction alone it is close.
+- Tests: `tests/test_policy_k.py` (new), plus `test_cli_fit_market.py`,
+  `test_cli_score_auction.py` and the facts block (`market_policy_k_picks`,
+  `market_policy_k_flips`, `market_round_one`).
+
+## POLICY RECORD 2026-12-16: in `main` as `f6ee4ea` (boards d3cbb81b, 6880bcee)
 
 From Ultron's 12-16 methods review of `choose_policy`/`top10_cost`: the pick (starter) is
-probably right, but the rule isn't reusable as it stands. Worktree
-`~/Projects/.worktrees/ff-policy-record`, off `e207510`. **The decision rule is
+probably right, but the rule isn't reusable as it stands. **The decision rule is
 unchanged**; it waits on Jeff's two calls from that review and on board items 342594d4 and
-2c91eac2. The
+2c91eac2 (the k table above is 342594d4's reporting half). The
 refit changed neither the curve nor the policy (same `a`, `b`, `policy: starter`, same
 top-level diagnostics; only new fields).
 

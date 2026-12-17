@@ -96,6 +96,23 @@ def test_the_numbers_are_the_board_value_market_prints(tmp_path, capsys):
         (sum(d * d for d in my) / 8) ** 0.5, abs=0.011)
 
 
+def test_it_scores_both_policies_at_each_k_without_touching_the_board(
+        tmp_path, capsys):
+    # Board 342594d4: the k table comes after the board's own tables (it
+    # values copies of the pool, so they are unchanged by it).
+    assert main(_argv(_model(tmp_path))) == 0
+    out = capsys.readouterr().out
+    head, sep, tail = out.partition("replacement policies vs these prices")
+    assert sep and "the model's own policy is starter" in tail
+    for k in (10, 12, 16, 24):
+        assert re.search(r"^\s+k=%-2d n=" % k, tail, re.M), k
+    assert "starter mae" in tail and "draftable mae" in tail
+    assert ("pick holds at every k" in tail) or ("PICK FLIPS" in tail)
+    # The fixture prices have no pick_order: no round-one split.
+    assert "cannot be told apart" in tail
+    assert "bid guide (BID" in head
+
+
 def test_unmatched_prices_are_named(tmp_path, capsys):
     prices = str(tmp_path / "prices.csv")
     with open(PRICES) as src, open(prices, "w") as dst:

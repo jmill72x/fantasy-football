@@ -107,6 +107,14 @@ def test_next_md_quotes_the_committed_market_coefficients():
     assert float(facts["market_draftable"][1]) == draftable["top10_bias"]
     assert float(facts["market_draftable"][2]) == draftable["mae"]
     assert float(facts["market_policy_margin"][0]) == diag["top10_cost_margin"]
+    # The k table (board 342594d4, 2026-12-16): the pick at k = 10, 12, 16,
+    # 24 with ties kept, the flip flag, and the round-one slot bids' pick.
+    pk = diag["policy_k"]
+    assert facts["market_policy_k_picks"] == [e["pick"] for e in pk["all"]]
+    assert facts["market_policy_k_flips"] == [
+        "yes" if pk["pick_flips"] else "no"]
+    assert int(facts["market_round_one"][0]) == pk["round_one"]["n"]
+    assert facts["market_round_one"][1] == pk["round_one"]["pick"]
 
 
 def test_the_top10_bias_is_positive_and_is_not_the_fabricated_number():

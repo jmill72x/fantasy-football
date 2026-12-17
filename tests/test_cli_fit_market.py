@@ -80,6 +80,40 @@ def test_the_model_records_both_policies_and_the_margin(tmp_path):
     assert diag["top10_cost_margin"] >= 0
 
 
+def test_the_model_records_the_k_table_and_prints_it(tmp_path, capsys):
+    # Board 342594d4: both policies at k = 10, 12, 16, 24, reporting only.
+    # The fixture has no pick_order column, so round one is unknown.
+    from sffl.fit import K_TABLE
+    from sffl.market_model import load
+    argv, out = _args(tmp_path)
+    assert main(argv) == 0
+    m = load(out)
+    rec = m.diagnostics["policy_k"]
+    assert rec["rule_pick"] == m.policy
+    assert rec["ks"] == list(K_TABLE)
+    assert rec["round_one"] is None and rec["open_auction"] is None
+    text = capsys.readouterr().out
+    assert "top-k by price paid (ties at the cutoff kept)" in text
+    assert "cannot be told apart" in text
+
+
+def test_round_one_prices_are_split_out_when_the_file_has_pick_order(tmp_path):
+    from sffl.market_model import load
+    src = "tests/fixtures/prices_market_fit_sample.csv"
+    prices = tmp_path / "prices.csv"
+    with open(src) as fh:
+        lines = fh.read().splitlines()
+    out_lines = ["pick_order," + lines[0]]
+    for i, line in enumerate(lines[1:]):
+        out_lines.append("%d,%s" % (1 if i < 2 else 2, line))
+    prices.write_text("\n".join(out_lines) + "\n")
+    argv, out = _args(tmp_path, prices=str(prices))
+    assert main(argv) == 0
+    rec = load(out).diagnostics["policy_k"]
+    assert rec["round_one"]["n"] == 2
+    assert all(e["n"] <= 6 for e in rec["open_auction"])
+
+
 def test_a_fit_with_no_priced_team_qb_records_no_team_qb_block(tmp_path):
     from sffl.market_model import load
     argv, out = _args(tmp_path)

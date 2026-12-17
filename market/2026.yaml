@@ -18,6 +18,190 @@ diagnostics:
       top10_bias: 4.1025
       top10_cost: 13.2633
       top10_mae: 9.1609
+  policy_k:
+    all:
+    - cutoff: 30.0
+      draftable:
+        bias: -9.8057
+        cost: 19.6114
+        mae: 9.8057
+        n: 11
+        under: 11
+      flip_weight: null
+      flips_when: null
+      k: 10
+      margin: 7.5538
+      n: 11
+      pick: starter
+      round_one: 9
+      starter:
+        bias: 2.4989
+        cost: 12.0576
+        mae: 9.5587
+        n: 11
+        under: 4
+    - cutoff: 29.0
+      draftable:
+        bias: -10.1691
+        cost: 20.3383
+        mae: 10.1691
+        n: 13
+        under: 13
+      flip_weight: null
+      flips_when: null
+      k: 12
+      margin: 10.1357
+      n: 13
+      pick: starter
+      round_one: 9
+      starter:
+        bias: 0.8604
+        cost: 10.2026
+        mae: 9.3422
+        n: 13
+        under: 6
+    - cutoff: 26.0
+      draftable:
+        bias: -10.6126
+        cost: 21.2251
+        mae: 10.6126
+        n: 16
+        under: 16
+      flip_weight: null
+      flips_when: null
+      k: 16
+      margin: 10.1478
+      n: 16
+      pick: starter
+      round_one: 12
+      starter:
+        bias: -1.3939
+        cost: 11.0773
+        mae: 9.6834
+        n: 16
+        under: 9
+    - cutoff: 20.0
+      draftable:
+        bias: -8.2146
+        cost: 17.0138
+        mae: 8.7992
+        n: 28
+        under: 26
+      flip_weight: 0.1108
+      flips_when: below
+      k: 24
+      margin: 6.2287
+      n: 28
+      pick: starter
+      round_one: 12
+      starter:
+        bias: -1.2094
+        cost: 10.7851
+        mae: 9.5757
+        n: 28
+        under: 16
+    ks:
+    - 10
+    - 12
+    - 16
+    - 24
+    open_auction:
+    - cutoff: 23.0
+      draftable:
+        bias: -9.8433
+        cost: 19.6866
+        mae: 9.8433
+        n: 10
+        under: 10
+      flip_weight: 0.03
+      flips_when: below
+      k: 10
+      margin: 3.3806
+      n: 10
+      pick: starter
+      starter:
+        bias: -6.358
+        cost: 16.306
+        mae: 9.9479
+        n: 10
+        under: 8
+    - cutoff: 20.0
+      draftable:
+        bias: -6.6459
+        cost: 14.315
+        mae: 7.6691
+        n: 16
+        under: 14
+      flip_weight: 0.3607
+      flips_when: below
+      k: 12
+      margin: 2.7884
+      n: 16
+      pick: starter
+      starter:
+        bias: -2.2842
+        cost: 11.5266
+        mae: 9.2424
+        n: 16
+        under: 10
+    - cutoff: 20.0
+      draftable:
+        bias: -6.6459
+        cost: 14.315
+        mae: 7.6691
+        n: 16
+        under: 14
+      flip_weight: 0.3607
+      flips_when: below
+      k: 16
+      margin: 2.7884
+      n: 16
+      pick: starter
+      starter:
+        bias: -2.2842
+        cost: 11.5266
+        mae: 9.2424
+        n: 16
+        under: 10
+    - cutoff: 11.0
+      draftable:
+        bias: -3.1495
+        cost: 9.0677
+        mae: 5.9182
+        n: 29
+        under: 20
+      flip_weight: 0.9821
+      flips_when: below
+      k: 24
+      margin: 0.0472
+      n: 29
+      pick: starter
+      starter:
+        bias: -0.5085
+        cost: 9.0205
+        mae: 8.512
+        n: 29
+        under: 17
+    pick_flips: false
+    round_one:
+      draftable:
+        bias: -10.3061
+        cost: 20.6121
+        mae: 10.3061
+        n: 12
+        under: 12
+      flip_weight: null
+      flips_when: null
+      margin: 10.3685
+      n: 12
+      pick: starter
+      starter:
+        bias: 0.2236
+        cost: 10.2436
+        mae: 10.02
+        n: 12
+        under: 6
+    rule_pick: starter
   team_qb:
     flex_mae: 4.6169
     flex_n: 109
