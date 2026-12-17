@@ -5,6 +5,11 @@ Everything below was written and saved before the terms were computed on the 202
 Results go in NEXT.md ("LADDER AND ORDER TERMS"), not here, so this file stays the record
 of what was promised.
 
+**Result, 2026-12-17:** spec test 1 (made-up top ten) passed; tests 2 and 3 on 2026
+FAILED (flat top: candidate cost 13.60, half-compressed: 9.17, starter: 23.08). The terms
+were not adopted: `top10_cost` stays mae + |bias|, the pick stays starter. Recorded only,
+in `main` as `6f55c57`; numbers in NEXT.md "LADDER AND ORDER TERMS".
+
 ## The hole
 
 `top10_cost = top10_mae + |top10_bias|` has no term for the spread or the order of the

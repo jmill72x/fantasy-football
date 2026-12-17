@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1507` passed
+- full_suite: `1524` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -66,9 +66,46 @@ commands.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 
-## LADDER AND ORDER TERMS 2026-12-17: staged on `john/policy-followups` (board 2c91eac2)
+## FLAT-TOP GATE 2026-12-17: staged on `john/flat-top-gate` (boards 9a89dd35, 32d86573)
 
-Worktree `~/Projects/.worktrees/ff-policy-followups`, off `cab5f26`. Ultron's 12-16 review
+Worktree `~/Projects/.worktrees/ff-flat-top-gate`, off `6f55c57`. A pass/fail gate, not a
+cost term, that a third policy or a new curve round would have to pass before joining the
+`starter`/`draftable` comparison. Spec written and saved before measuring:
+`docs/superpowers/specs/2026-12-17-flat-top-gate.md` (it also predicted the failure from
+the 12-17 figures). **Result: acceptance failed on 2026, nothing adopted.** `top10_cost`,
+`choose_policy`, `market/2026.yaml` and the pick (starter) are unchanged. The flat-top
+hole is still open.
+
+- **The gate** (`fit.flat_top_gate`, over the rule's ten by price paid): (a) order,
+  `fit.order_tau`, a Kendall-style tau with board ties counted wrong, must be no worse
+  than starter's; (b) spread, `fit.spread_ratio` = MAD(board $) / MAD(paid $), must be
+  within 0.5 to 2.0 (`fit.SPREAD_BAND`). Both sides rounded to cents. Made-up cases in
+  `tests/test_flat_top_gate.py`.
+- **2026** (`poc/flat_top_gate_check.py`, aggregates only):
+
+  | board | tau (starter +0.364) | spread ratio | gate | wanted |
+  |---|---|---|---|---|
+  | starter | +0.364 | 2.887 | reject | pass |
+  | draftable | +0.364 | 1.341 | pass | pass |
+  | flat | -1.000 | 0.000 | reject | reject |
+  | half (starter compressed by half, recentred) | +0.364 | 1.444 | pass | reject |
+
+  **In plain terms:** starter's top ten is spread almost three times as wide as what the
+  room paid, so a spread band rejects starter itself, and starter squeezed to half its
+  spread lands inside the band. An order gate can't tell them apart (same order by
+  construction). No band passes starter and rejects half without also rejecting a board
+  with exactly the paid spread. Draftable puts the ten in the same order as starter.
+- **Next, if Jeff and Ultron want it:** John's alternative in the spec, a top set chosen
+  by a pre-auction order and wider than ten (not measured, by the brief). It needs its own
+  spec first.
+- **Ultron's lows on 2c91eac2 (board 32d86573):** L1 `test_choose_policy_ignores_the_recorded_shape_terms_and_the_gate`
+  (`tests/test_fit.py`, monkeypatched); L2 a dated result line under Status in the 12-17
+  spec; L3 `order_error` rounds board $ to cents before ordering ties (docstring says so;
+  the 12-17 2026 table is unchanged by it).
+
+## LADDER AND ORDER TERMS 2026-12-17: in `main` as `6f55c57` (board 2c91eac2)
+
+Built in worktree `~/Projects/.worktrees/ff-policy-followups`, off `cab5f26`. Ultron's 12-16 review
 asked for a sorted-ladder term and a rank-order term in `top10_cost` so a flat top can't
 win. The terms, their weights and what counts as passing were written down before any
 2026 number was computed: `docs/superpowers/specs/2026-12-17-top10-ladder-order-terms.md`
@@ -103,11 +140,8 @@ starter, and the margin is still 5.2614. The flat-top hole is still open.**
   low.
 - **What is still needed before a third policy or a curve round:** a gate fixed before
   it is measured. The flat board above knows the prices it is scored on, so it stands for
-  an in-sample fit, which is how a calibrated policy would be made. Options, for Jeff and
-  Ultron (board 4247bd79 holds the related calls): a scale-free order gate (no worse
-  rank correlation than starter's), a spread gate (the top's spread within a set band of
-  the spread paid), or a top set chosen by a pre-auction order (wider than the
-  price-picked ten). None of these was measured here.
+  an in-sample fit, which is how a calibrated policy would be made. The order + spread
+  gate was tried next and failed too: see "FLAT-TOP GATE" above.
 - **Not changed:** `policy_k_record` (still mae + |bias|, for the |bias|-weight call).
   `poc/loo_top10_stability.py` is the 08-30 curve gate with its own pinned figures.
 

@@ -391,6 +391,29 @@ def test_an_exact_cost_tie_goes_to_the_first_policy(monkeypatch):
     assert best == POLICIES[0]
 
 
+def test_choose_policy_ignores_the_recorded_shape_terms_and_the_gate(monkeypatch):
+    # Pin (board 32d86573, L1): the ladder and order terms (2c91eac2) and the
+    # flat-top gate (9a89dd35) both failed their pre-registered 2026 checks,
+    # so neither may steer the pick. The first policy wins on mae + |bias|
+    # (10 against 12) but loses badly on both shape terms; if they ever leak
+    # into the rule, the pick flips and this fails.
+    pool = [player("Ja'Marr Chase", "WR", 200)] + filler_players()
+
+    def fake_score(lg, pool, prices, policy):
+        first = policy == POLICIES[0]
+        return {"policy": policy, "n": 5, "mae": 5.0, "rmse": 5.0,
+                "top10_mae": 8.0 if first else 6.0,
+                "top10_bias": 2.0 if first else -6.0,
+                "top10_ladder": 20.0 if first else 0.0,
+                "top10_order": 20.0 if first else 0.0, "by_pool": {}}
+    monkeypatch.setattr(fit_mod, "score_fit", fake_score)
+    monkeypatch.setattr(fit_mod, "flat_top_gate",
+                        lambda *a, **k: pytest.fail("gate is not in the rule"))
+    best, reports = choose_policy(LG, pool, load_prices(PRICES))
+    assert best == POLICIES[0]
+    assert [top10_cost(r) for r in reports] == [10.0, 12.0]
+
+
 def test_policy_record_keeps_every_policy_and_the_margin():
     starter = _report("starter", top10_mae=9.16094, top10_bias=4.10251, mae=4.4)
     draftable = _report("draftable", top10_mae=9.26243, top10_bias=-9.26243)

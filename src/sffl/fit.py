@@ -444,12 +444,91 @@ def order_error(pairs):
     get no credit: tied players are put in the worst order (cheaper paid
     price first), so a flat board scores as badly as a reversed one and
     the result never depends on pool order. Board 2c91eac2.
+
+    Board dollars are rounded to cents before they are ordered, so two
+    values that differ only by float noise count as a tie (and get no
+    credit) rather than as an order the board never really expressed
+    (board 32d86573, L3).
     """
     if not pairs:
         return float("inf")
-    in_board_order = [a for _, a in sorted(pairs, key=lambda p: (-p[0], p[1]))]
+    in_board_order = [a for _, a in sorted(
+        pairs, key=lambda p: (-round(p[0], 2), p[1]))]
     best = sorted((p[1] for p in pairs), reverse=True)
     return sum(abs(x - y) for x, y in zip(in_board_order, best)) / len(best)
+
+
+SPREAD_BAND = (0.5, 2.0)
+
+
+def order_tau(pairs):
+    """Scale-free order of (model $, paid $) pairs: a Kendall-style tau.
+
+    Over every pair of players whose prices paid differ (in cents): the
+    board is concordant if it orders them the same way strictly, and
+    discordant if it orders them the other way OR ties them (a tie gets no
+    credit, as in `order_error`). Pairs paid the same are left out. Both
+    sides are rounded to cents first. Returns (C - D) / (C + D), from -1 to
+    +1, or None when no pair has different prices paid (no evidence).
+    Board 9a89dd35; docs/superpowers/specs/2026-12-17-flat-top-gate.md.
+    """
+    pts = [(round(m, 2), round(a, 2)) for m, a in pairs]
+    c = d = 0
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            (mi, ai), (mj, aj) = pts[i], pts[j]
+            if ai == aj:
+                continue
+            if (mi - mj) * (ai - aj) > 0:
+                c += 1
+            else:
+                d += 1
+    if c + d == 0:
+        return None
+    return (c - d) / float(c + d)
+
+
+def _mad(xs):
+    bar = sum(xs) / len(xs)
+    return sum(abs(x - bar) for x in xs) / len(xs)
+
+
+def spread_ratio(pairs):
+    """How stretched the board's top is against the room's.
+
+    MAD(model $) / MAD(paid $), each about its own mean (the measure
+    `ladder_error` uses). Ignores order and any uniform shift. None when
+    there are no pairs or the prices paid have no spread. Board 9a89dd35.
+    """
+    if not pairs:
+        return None
+    paid = _mad([p[1] for p in pairs])
+    if paid == 0:
+        return None
+    return _mad([p[0] for p in pairs]) / paid
+
+
+def flat_top_gate(pairs, starter_pairs, band=SPREAD_BAND):
+    """The pre-registered flat-top gate (board 9a89dd35): pass/fail, not a cost.
+
+    Gate (a), order: `order_tau(pairs) >= order_tau(starter_pairs)`.
+    Gate (b), spread: `band[0] <= spread_ratio(pairs) <= band[1]`.
+    A board passes only if it passes both; an undefined figure fails.
+    Both sets are the rule's ten (the ten highest prices paid).
+
+    RECORDED, NOT ADOPTED: on 2026 it failed its own acceptance. It
+    rejects starter itself (spread ratio 2.89, its top is too steep) and
+    passes the half-compressed, recentred starter board (1.44), so nothing
+    calls it in the pipeline. See the spec's Result and NEXT.md "FLAT-TOP GATE". It
+    does not touch `top10_cost` or `choose_policy`.
+    """
+    tau, ref = order_tau(pairs), order_tau(starter_pairs)
+    ratio = spread_ratio(pairs)
+    order_ok = tau is not None and ref is not None and tau >= ref
+    spread_ok = ratio is not None and band[0] <= ratio <= band[1]
+    return {"order_tau": tau, "starter_tau": ref, "spread_ratio": ratio,
+            "order_ok": order_ok, "spread_ok": spread_ok,
+            "passed": order_ok and spread_ok}
 
 
 def top10_cost(report):
@@ -469,8 +548,10 @@ def top10_cost(report):
     deviation $3.40), so a flat board at their mean costs 13.60 with the
     terms against starter's 23.08 (NEXT.md "LADDER AND ORDER TERMS"). By the
     spec they were not adopted. They are recorded beside this cost
-    (`policy_record`), not added to it. Any third policy or curve round
-    still needs a gate written before it is measured.
+    (`policy_record`), not added to it. Board 9a89dd35 then tested a
+    pass/fail gate (`flat_top_gate`: order tau no worse than starter's,
+    spread ratio within 0.5 to 2.0); it failed too, so any third policy or
+    curve round still needs a gate written before it is measured.
 
     WHY IT EXISTS (08-27 figures, from the 2026 prices BEFORE the 08-30
     isotonic curves; no current run produces them). `draftable` had the lower
