@@ -335,6 +335,30 @@ def _is_session_expired(title, url):
     return SESSION_EXPIRED_TITLE in title or "/login" in url
 
 
+def launch_profile(pw, profile_dir, headless, timeout_ms=None):
+    """Open the CBS profile in the installed Google Chrome. Every caller uses this.
+
+    Why real Chrome (2026-12-18): CBS's sign-in captcha looped forever in
+    Playwright's bundled Chromium, which announces automation
+    (`--enable-automation`, `navigator.webdriver`). Hence the two flags.
+
+    Why everyone: the login (ops/cbs_login.py), capture and lineup/claim share
+    one profile directory. A profile written by a newer Chrome (159) is not
+    safe to open in the older bundled Chromium (cookie and profile databases
+    migrate forward, not back), so a split would lose the session. Playwright
+    finds Chrome at its fixed /Applications path, so launchd needs no PATH.
+    """
+    kwargs = dict(
+        channel="chrome",
+        headless=headless,
+        ignore_default_args=["--enable-automation"],
+        args=["--disable-blink-features=AutomationControlled"],
+    )
+    if timeout_ms is not None:
+        kwargs["timeout"] = timeout_ms
+    return pw.chromium.launch_persistent_context(profile_dir, **kwargs)
+
+
 def check_page_text(text, url, title=""):
     """Raise unless `text` is plausibly the real page for `url`.
 
@@ -438,8 +462,8 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
 
     written = {}
     with sync_playwright() as pw:
-        ctx = pw.chromium.launch_persistent_context(
-            profile_dir, headless=True, timeout=timeout_ms)
+        ctx = launch_profile(pw, profile_dir, headless=True,
+                             timeout_ms=timeout_ms)
         try:
             page = ctx.new_page()
             for name, url in urls.items():

@@ -405,3 +405,41 @@ def test_the_script_skips_icons_for_a_row_it_cannot_attribute():
     js = capture._ID_EXTRACT_JS
     assert "tr.querySelector('tr')" in js and "ids.size > 1" in js
     assert "row.icons = null" in js
+
+
+class _FakeChromium(object):
+    def __init__(self):
+        self.calls = []
+
+    def launch_persistent_context(self, profile_dir, **kwargs):
+        self.calls.append((profile_dir, kwargs))
+        return "ctx"
+
+
+class _FakePlaywright(object):
+    def __init__(self):
+        self.chromium = _FakeChromium()
+
+
+@pytest.mark.parametrize("headless", [True, False])
+def test_every_launch_uses_installed_chrome_without_automation_flags(headless):
+    # 2026-12-18: CBS's captcha looped in bundled Chromium. The login and the
+    # headless jobs must open the shared profile in the same browser.
+    pw = _FakePlaywright()
+    assert capture.launch_profile(pw, "/p", headless=headless,
+                                  timeout_ms=45000) == "ctx"
+    [(profile, kw)] = pw.chromium.calls
+    assert profile == "/p"
+    assert kw["channel"] == "chrome"
+    assert kw["headless"] is headless
+    assert kw["ignore_default_args"] == ["--enable-automation"]
+    assert kw["args"] == ["--disable-blink-features=AutomationControlled"]
+    assert kw["timeout"] == 45000
+
+
+def test_no_caller_launches_the_profile_any_other_way():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for rel in ("src/sffl/cli.py", "ops/cbs_login.py"):
+        with open(os.path.join(root, rel)) as fh:
+            assert "launch_persistent_context" not in fh.read(), rel

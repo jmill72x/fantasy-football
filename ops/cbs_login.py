@@ -21,7 +21,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _repo_src = os.path.join(_repo_root, "src")
 sys.path.insert(0, _repo_src)
 
-from sffl.capture import _is_session_expired
+from sffl.capture import _is_session_expired, launch_profile
 
 # Resolve profile directory to an absolute path, always within the repo root.
 # This ensures the operator can log in from any working directory and the
@@ -33,7 +33,8 @@ LEAGUE = "https://stripesfantasyfootballleague.football.cbssports.com/"
 def main():
     print("Opening a browser window. Log in to CBS, then press Return here.")
     with sync_playwright() as pw:
-        ctx = pw.chromium.launch_persistent_context(PROFILE_DIR, headless=False)
+        # Installed Google Chrome, not bundled Chromium: see launch_profile.
+        ctx = launch_profile(pw, PROFILE_DIR, headless=False)
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(LEAGUE)

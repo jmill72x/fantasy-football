@@ -3264,9 +3264,10 @@ def _cmd_lineup(args):
     points_by_id = dict((p.player_id, p) for p in rows if p.player_id)
 
     from playwright.sync_api import sync_playwright
+    from sffl.capture import launch_profile
     with sync_playwright() as pw:
-        ctx = pw.chromium.launch_persistent_context(
-            args.profile_dir, headless=not args.show, timeout=45000)
+        ctx = launch_profile(pw, args.profile_dir, headless=not args.show,
+                             timeout_ms=45000)
         try:
             page = ctx.new_page()
             current = open_edit_mode(page)
@@ -3355,9 +3356,10 @@ def _cmd_claim(args):
         return 1
 
     from playwright.sync_api import sync_playwright
+    from sffl.capture import launch_profile
     with sync_playwright() as pw:
-        ctx = pw.chromium.launch_persistent_context(
-            args.profile_dir, headless=not args.show, timeout=45000)
+        ctx = launch_profile(pw, args.profile_dir, headless=not args.show,
+                             timeout_ms=45000)
         try:
             page = ctx.new_page()
             stage_add(page, args.pos, args.add)

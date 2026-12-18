@@ -28,13 +28,24 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1524` passed
+- full_suite: `1527` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## CBS browser is installed Google Chrome (2026-12-18)
+
+Jeff's re-login on 12-18 looped on CBS's captcha in Playwright's bundled Chromium
+(it advertises automation). Every launch of `data/browser-profile` now goes through
+`sffl.capture.launch_profile`: `channel="chrome"`, `--enable-automation` dropped,
+`--disable-blink-features=AutomationControlled`. Login, headless capture and
+lineup/claim all use it, because a profile written by Chrome 159 is not safe to open in
+the older bundled Chromium. Chrome must stay installed at `/Applications/Google
+Chrome.app` (Playwright's fixed path, so launchd needs no PATH). Unverified until Jeff's
+login and the next job run: whether CBS's check passes, and headless Chrome capture.
 
 ## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
 
