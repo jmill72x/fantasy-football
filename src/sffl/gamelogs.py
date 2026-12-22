@@ -52,13 +52,16 @@ from sffl.scoring import score_game
 RESULTS_PROFILE = "sources/cbs-results.yaml"
 GROUPS = ("RB-WR-TE", "TQB", "DST", "K")
 
-# The 2025 game logs' header, column for column (data/weekly/2025/*.csv).
+# The 2025 game logs' header (data/weekly/2025/*.csv) plus fg_u20, a make of
+# 1-19 yards, which pays 1 where fg_u30 pays 2. The 2025 files have no such
+# column and load as they are: a missing stat reads as 0. Game logs written
+# before 2026-12-22 have those makes summed into fg_u30; rebuild them.
 COLUMNS = (
     "player_id", "name", "team", "pos", "week", "cbs_fpts",
     "pass_cmp", "pass_yds", "pass_td", "pass_int",
     "rush_yds", "rush_td", "rec_ct", "rec_yds", "rec_td",
-    "xp_made", "fg_u30", "fg_30_39", "fg_40_49", "fg_50_59", "fg_60",
-    "fg_missed",
+    "xp_made", "fg_u20", "fg_u30", "fg_30_39", "fg_40_49", "fg_50_59",
+    "fg_60", "fg_missed",
     "def_pa", "def_ya", "def_sack", "def_int", "def_fum_rec", "def_td",
     "def_safety",
 )

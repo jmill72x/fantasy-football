@@ -49,11 +49,17 @@ def sack_points(rule, n):
 # whatever it maps there is silently discarded downstream. Keep this set in
 # lockstep with the g("...", 0) / stats[...] reads in score_game - it is not
 # derived from them because they're spread across literal calls below.
+#
+# fg_u20 is a make of 1-19 yards and fg_u30 one of 20-29. A source that has
+# only one under-30 column (Draft Sharks) maps it to fg_u30, which reads a
+# short make one point high; they are rare (3 in 422 kicker games of 2026
+# weeks 1-14).
 STAT_KEYS = frozenset({
     "pass_yds", "pass_cmp", "pass_td", "pass_int", "pass_2pt",
     "rush_yds", "rush_td", "rush_2pt",
     "rec_yds", "rec_ct", "rec_td", "rec_2pt",
-    "xp_made", "fg_u30", "fg_30_39", "fg_40_49", "fg_50_59", "fg_60", "fg_missed",
+    "xp_made", "fg_u20", "fg_u30", "fg_30_39", "fg_40_49", "fg_50_59", "fg_60",
+    "fg_missed",
     "def_pa", "def_ya", "def_sack", "def_int", "def_fum_rec", "def_td", "def_safety",
 })
 
@@ -91,6 +97,7 @@ def score_game(lg, stats, pos):
     total += g("rec_2pt", 0) * p["rec_2pt"]
 
     total += g("xp_made", 0) * p["xp_made"]
+    total += g("fg_u20", 0) * p["fg_under_20"]
     total += g("fg_u30", 0) * p["fg_under_30"]
     total += g("fg_30_39", 0) * p["fg_30_39"]
     total += g("fg_40_49", 0) * p["fg_40_49"]

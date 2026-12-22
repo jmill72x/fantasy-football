@@ -416,8 +416,10 @@ The output is CBS data: `data/weekly/` is gitignored, and the command refuses an
 folder inside the repo. It checks each page's column header against
 `sources/cbs-results.yaml` before reading a row, and prints a score check of the engine
 against CBS's own FPTS. On weeks 1 to 14 of 2026: no RB, WR, TE, TQB or DST row scored
-over CBS; the unders are the TD-length bonuses and 2-point tries the pages don't carry,
-and 3 of 422 kicker rows scored 1 point over, unexplained. **Not yet cross-checked
+over CBS, and since 2026-12-22 no kicker row does; the unders are the TD-length bonuses,
+2-point tries and 60+ yard field goals the pages don't carry. Logs built before that date
+lack the `fg_u20` column (a made field goal of 1 to 19 yards, 1 point) and score those
+kicks 2: rebuild them. **Not yet cross-checked
 against CBS's per-player game logs** (NEXT.md, "GAME LOGS AND THE RB/FLEX TEST"), and a
 calibration rebuild needs the TD-length gap thought through: the 2025 logs had the same
 pages' stats plus CBS's points, so the method is unchanged, but check it before step 6

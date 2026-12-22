@@ -25,7 +25,7 @@
 # bands and the TD-length bonuses included), which a game log keeps as
 # cbs_fpts.
 #
-# Everything else - the K group's summed bands and derived fg_missed, the DST
+# Everything else - the K group's distance bands and derived fg_missed, the DST
 # group's unidentified DWN column, `expect_tokens` as the column-shift guard -
 # means exactly what it means in sources/cbs-weekly.yaml; read the comments
 # there.
@@ -53,7 +53,7 @@ groups:
                     AVG, TOTAL]
 
   K:
-    stats: [_, _, fg_u30, fg_att_u50, fg_u30, fg_att_u50, fg_30_39,
+    stats: [_, _, fg_u20, fg_att_u50, fg_u30, fg_att_u50, fg_30_39,
             fg_att_u50, fg_40_49, fg_att_u50, fg_50_59, _, xp_made, _, _, _]
     expect_tokens: 22
     expect_header: [ACTION, AVAIL, PLAYER, OPP, OVP, BYE, ROST, START, EXPERT,

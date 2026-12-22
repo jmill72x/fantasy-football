@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1527` passed
+- full_suite: `1535` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -430,9 +430,9 @@ fantasy-rbflex-2026-12-16.txt`).
   Tuesday copy, the rest from Friday's corrected copy): every page passed the header,
   column-count and row guards. Score check against CBS's own FPTS: no RB, WR, TE, TQB or
   DST row scores over CBS (the unders are TD-length bonuses and 2-point tries the pages
-  don't carry); 3 of 422 kicker rows score 1 point over, not explained yet. The
-  `DuplicateEntityWarning` collapse fires on a few fringe WR and TE ids with identical
-  1- or 2-week lines.
+  don't carry). No kicker row does either since 2026-12-22: the 3 of 422 that scored 1
+  point over were the season's three made field goals under 20 yards (next section). The 5
+  kicker rows under CBS are 60+ yard makes, which the pages print as 50+.
 - **`sffl rb-flex-test`** (`src/sffl/rbflex.py`): the 08-28 test, with every open word's
   readings written down before the first run in
   `docs/superpowers/specs/2026-12-16-rb-flex-replacement-test.md` (EST$ or MY$; with or
@@ -463,9 +463,47 @@ board, rerun `rb-flex-test`, and replace the provisional result above. STRIPES's
 is weeks 1 to 17, so also run it on `--weeks 1-17` into a second folder and report both.
 **Before CBS rolls over:** the cross-check against CBS's per-player game logs, which needs
 a live CBS session (Jeff's OK for the browser): for a sample of players (the nine test RBs,
-and some of each position, the 3 kicker rows above among them), compare each week's
-played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design spec's
-"Method, proven" fetch).
+and some of each position, the 3 short-field-goal kicker rows among them), compare each
+week's played-or-not, stats and FPTS with `/players/playerpage/gamelog/<id>/` (the design
+spec's "Method, proven" fetch).
+
+## SHORT FIELD GOALS AND FALSE DUPLICATES 2026-12-22: on `john/kicker-short-fg-1222` (board b2b5d508)
+
+Worktree `~/Projects/.worktrees/ff-kicker-short`, off `ed37be1`. Two scoring-data bugs the
+2026 game logs exposed, fixed before any 2027 number is built on them.
+
+- **A made field goal of 1 to 19 yards scores 1, not 2.** The league text (design spec,
+  "Kicking") is 1 per field goal plus a distance bonus that starts at 20 yards, and CBS
+  paid 1 on all three made in weeks 1 to 14, so the two agree. Our league file had no such
+  band and both CBS maps summed the 1-19 and 20-29 columns. New stat key `fg_u20`, league
+  point `fg_under_20: 1`; `fg_u30` is now 20-29 only. The derived `fg_missed` counts the
+  short makes too, or each would have become a miss. Draft Sharks has one under-30 column,
+  so its kickers stay on `fg_u30`.
+- **`load_weekly` tells duplicates from different players by name and position as well as
+  history.** The history alone dropped 7 ids (9 rows, 6 WR and 1 TE) from the 2026 logs:
+  different players with the same all-zero line. An all-zero history needs the same team
+  too. All five real 2025 duplicates match on name, team and position and still collapse.
+  Different names on one non-zero history are kept and reported (none in either season).
+- **Nothing fitted or published moved.** Same before and after, byte for byte:
+  `calibration/2025.yaml` and its provenance (127/2,339 and 46/777), the rows loaded from
+  all nine 2025 files, the `market/2026.yaml` refit (except its date), the 10-19 board
+  (`676a25ba…`), and the RB/FLEX test's whole output, replacement levels included. Curves
+  built from the 2026 logs also match; only their WR and TE counts grew.
+- **What did move:** the 2026 score check (kickers 414 exact, 5 under, 3 over, now 417, 5,
+  0; WR rows 2,105 to 2,112, TE 1,470 to 1,472) and rest-of-season kicker projections in
+  `sffl trade` and the Tuesday digest, down 0.07 points on average and 0.13 at most on the
+  12-15 pages. A replay of `trade` on those pages changed one line: the starting lineup's
+  rest-of-season total, by 0.1. Weekly kicker projections did not move: CBS has not
+  projected a 1-19 make on any weekly page collected.
+- **The -1 for a miss under 50 yards is now proven too:** 61 kicker rows have one, and
+  every kicker row outside the five 60+ yard ones matches CBS exactly. (The design spec and
+  `poc/validate_k_weekly.py` call it unproven; they saw one kicker's season.)
+- **Next:** game logs built before this change have the short makes summed into `fg_u30`
+  and no `fg_u20` column. That includes the private data repo's 2026 copy (`edab749`):
+  rebuild it with `sffl gamelogs` once this is in main. January's run does it anyway.
+- **Tests:** 9 new cases (they replace one) and one changed. Eight of the ten fail on the
+  old code; the other two guard that real duplicates still collapse. Full suite 1535
+  passed.
 
 ## ANCHOR ROWS ON KEY & INTEL 2026-12-16: staged on `john/anchor-sheet-1216` (board 8c29282d)
 
@@ -1664,8 +1702,9 @@ different folds while the held-out id's identical twin sat in the fit set, letti
 interpolation "predict" it almost exactly. This flattered the BASELINE in the isotonic-
 adoption comparison below (leaked measurements favor whichever candidate looks most like
 raw interpolation).
-**The fix:** `sffl.weekly.load_weekly` now collapses byte-identical-history duplicate
-ids at load - the one chokepoint every caller (`poc/build_calibration.py`, `poc/
+**The fix** (narrowed 2026-12-22: the name and position must match too, see "SHORT FIELD
+GOALS AND FALSE DUPLICATES"): `sffl.weekly.load_weekly` now collapses byte-identical-history
+duplicate ids at load - the one chokepoint every caller (`poc/build_calibration.py`, `poc/
 compare_calibration_methods.py`, `poc/measure_dst_ranking.py`, `calibrate_eval`'s own
 tests) already goes through, so this cannot be silently bypassed by a future script. Every
 collapse fires a `DuplicateEntityWarning` naming the file/ids/player AND prints to stderr -

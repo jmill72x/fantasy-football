@@ -165,6 +165,80 @@ def test_same_name_different_history_is_not_collapsed():
     assert dup_warnings == []
 
 
+def _load_rows(tmp_path, *rows):
+    """Load invented (id, name, team, pos, week, fpts, rec_ct, rec_yds) rows;
+    returns (ids in the result, the duplicate-entity messages)."""
+    path = tmp_path / "logs.csv"
+    path.write_text(
+        "player_id,name,team,pos,week,cbs_fpts,rec_ct,rec_yds\n"
+        + "".join(",".join(str(c) for c in r) + "\n" for r in rows))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        lines = load_weekly(str(path))
+    return ([ln.player_id for ln in lines],
+            [str(w.message) for w in caught
+             if issubclass(w.category, DuplicateEntityWarning)])
+
+
+def test_different_players_with_the_same_all_zero_line_are_all_kept(tmp_path):
+    """The 2026 bug: a bench player who played and did nothing has the same
+    line as every other one, and the loader dropped all but the first."""
+    ids, messages = _load_rows(
+        tmp_path,
+        ("11", "Al Bench", "AAA", "WR", 3, 0, 0, 0),
+        ("12", "Bo Bench", "BBB", "WR", 3, 0, 0, 0),
+        ("13", "Cy Bench", "AAA", "WR", 3, 0, 0, 0))
+    assert ids == ["11", "12", "13"]
+    assert messages == []
+
+
+def test_two_namesakes_on_different_teams_with_all_zero_lines_are_kept(tmp_path):
+    """All zeros says nothing about who a row is, so there the team has to
+    match as well as the name."""
+    ids, messages = _load_rows(
+        tmp_path,
+        ("21", "Al Bench", "AAA", "WR", 3, 0, 0, 0),
+        ("22", "Al Bench", "BBB", "WR", 3, 0, 0, 0))
+    assert ids == ["21", "22"]
+    assert messages == []
+
+
+def test_a_real_duplicate_still_collapses_when_its_spelling_or_team_moved(tmp_path):
+    """Same person under a second id: the name matches once normalized, and a
+    stale team code on one id must not let the pair leak across a fold."""
+    ids, messages = _load_rows(
+        tmp_path,
+        ("31", "Al Two-Name Jr.", "AAA", "WR", 1, 3, 5, 60),
+        ("31", "Al Two-Name Jr.", "AAA", "WR", 2, 1, 2, 55),
+        ("32", "Al Two Name", "BBB", "WR", 1, 3, 5, 60),
+        ("32", "Al Two Name", "BBB", "WR", 2, 1, 2, 55))
+    assert ids == ["31", "31"]
+    assert len(messages) == 1
+    assert "31" in messages[0] and "32" in messages[0]
+
+
+def test_an_all_zero_duplicate_on_one_team_still_collapses(tmp_path):
+    ids, messages = _load_rows(
+        tmp_path,
+        ("41", "Al Bench", "AAA", "WR", 3, 0, 0, 0),
+        ("42", "Al Bench", "AAA", "WR", 3, 0, 0, 0))
+    assert ids == ["41"]
+    assert len(messages) == 1
+
+
+def test_different_names_with_one_real_history_are_kept_but_named(tmp_path):
+    """Two names, one non-zero history: chance over a week, a renamed player
+    over a season. Both stay, and the reader is told to look."""
+    ids, messages = _load_rows(
+        tmp_path,
+        ("51", "Al Bench", "AAA", "WR", 3, 2, 5, 20),
+        ("52", "Bo Bench", "BBB", "WR", 3, 2, 5, 20))
+    assert ids == ["51", "52"]
+    assert len(messages) == 1
+    assert "KEPT" in messages[0]
+    assert "Al Bench" in messages[0] and "Bo Bench" in messages[0]
+
+
 def test_malformed_week_raises():
     """Malformed week (non-integer) should raise ValueError, not become week 0."""
     import tempfile

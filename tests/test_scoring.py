@@ -114,6 +114,14 @@ def test_kicking(lg):
     assert score_game(lg, dict(xp_made=2, fg_40_49=1, fg_50_59=1, fg_missed=1), "K") == 10
 
 
+def test_a_field_goal_under_20_yards_pays_1_not_2(lg):
+    """The league's rule is 1 per field goal plus a distance bonus that
+    starts at 20 yards (design spec, "Kicking"), and CBS pays it that way."""
+    assert score_game(lg, dict(fg_u20=1), "K") == 1
+    assert score_game(lg, dict(fg_u30=1), "K") == 2
+    assert score_game(lg, dict(fg_u20=1, fg_u30=1, xp_made=2), "K") == 5
+
+
 def test_defense_stats_score_nothing_for_a_non_dst_position(lg):
     """The defense block is gated on position alone - nothing else reaches it.
 

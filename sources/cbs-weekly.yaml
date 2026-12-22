@@ -11,9 +11,9 @@
 #
 # A NAME MAY APPEAR MORE THAN ONCE IN A GROUP'S `stats:` LIST - those columns
 # are SUMMED into that one key. This is how a stat CBS splits across multiple
-# columns (e.g. a kicker group's `fg_under_30`, which CBS prints as separate
-# `1-19` and `20-29` columns) gets combined into the single number the
-# scoring engine expects. `_` is exempt from this: repeating `_` still
+# columns (e.g. a kicker group's `fg_att_u50`, the attempts under 50 yards,
+# which CBS prints as four columns) gets combined into the single number the
+# parser expects. `_` is exempt from this: repeating `_` still
 # discards every one of those columns and never creates a stat named `_`.
 groups:
   RB-WR-TE:
@@ -80,9 +80,10 @@ groups:
             _, def_ya, _, def_pa, _]
     expect_tokens: 16
 
-  # CBS's distance bands do not match the league's. fg_u30 is CBS's 1-19
-  # column PLUS its 20-29 column - a repeated name sums (see
-  # cbs_weekly.parse). CBS gives ONE 50+ column and the league scores
+  # CBS's distance bands do not match the league's at the top. fg_u20 is CBS's
+  # 1-19 column (1 point) and fg_u30 its 20-29 column (2 points); until
+  # 2026-12-22 both were summed into fg_u30 and a short make scored 1 too many.
+  # CBS gives ONE 50+ column and the league scores
   # 50-59 and 60+ separately; they are not separable. DECIDED (repo owner,
   # not revisited here): 50+ scores as fg_50_59, which UNDER-states a 60+
   # yard kick rather than OVER-valuing every 50-yarder. Pinned by
@@ -93,8 +94,8 @@ groups:
   # SCORING-CONVENTION DIFFERENCE, NOT A MISALIGNED COLUMN. Checked on
   # every row of the 2026-08-30 capture (98/98): CBS's own FPTS equals
   # exactly TOTAL_FG + XP_made, i.e. CBS pays a FLAT 1 point per field
-  # goal regardless of distance. This league pays 2/3/4/5/8 by distance
-  # band instead (fg_u30/fg_30_39/fg_40_49/fg_50_59/fg_60), and
+  # goal regardless of distance. This league pays 1/2/3/4/5/8 by distance
+  # band instead (fg_u20/fg_u30/fg_30_39/fg_40_49/fg_50_59/fg_60), and
   # poc/validate_k_weekly.py - which scores 17/17 real weeks EXACT against
   # the live league site, including a week-12 63-yard make scoring 8 -
   # is the arbiter that the distance table is correct. A kicker who makes
@@ -114,8 +115,8 @@ groups:
   # large enough to REORDER two real kickers on this exact capture (Jake
   # Bates and Joey Slye swapped rank). The four sub-50 ATTEMPTS columns
   # (1-19, 20-29, 30-39, 40-49 - currently `_`) are captured here under the
-  # single internal name `fg_att_u50` (repeated - a summed name, same
-  # mechanism as fg_u30); cbs_weekly.parse subtracts the already-scored
+  # single internal name `fg_att_u50` (repeated - a summed name);
+  # cbs_weekly.parse subtracts the already-scored
   # sub-50 MADE total from it into `fg_missed` and discards the internal
   # name, so it never reaches a PlayerProjection's stats (deliberately
   # outside scoring.STAT_KEYS). CORRECTED measurement, sub-50 only, same
@@ -130,7 +131,7 @@ groups:
   # FG-made values summed to within 0.1 of TOTAL FG (rounding), confirming
   # the pairs are aligned.
   K:
-    stats: [_, _, fg_u30, fg_att_u50, fg_u30, fg_att_u50, fg_30_39, fg_att_u50,
+    stats: [_, _, fg_u20, fg_att_u50, fg_u30, fg_att_u50, fg_30_39, fg_att_u50,
             fg_40_49, fg_att_u50, fg_50_59, _, xp_made, _, _]
     expect_tokens: 21
   # ---------------------------------------------------------- REST OF SEASON
@@ -168,7 +169,7 @@ groups:
     expect_tokens: 17
 
   K-ROS:
-    stats: [_, _, fg_u30, fg_att_u50, fg_u30, fg_att_u50, fg_30_39,
+    stats: [_, _, fg_u20, fg_att_u50, fg_u30, fg_att_u50, fg_30_39,
             fg_att_u50, fg_40_49, fg_att_u50, fg_50_59, _, xp_made, _, _, _]
     expect_tokens: 22
 

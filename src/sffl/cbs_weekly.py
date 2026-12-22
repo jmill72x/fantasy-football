@@ -23,11 +23,13 @@ automatically.
 STAT NAMES IN A PROFILE'S `stats:` LIST MAY REPEAT. The list is positional -
 one token, one name - EXCEPT that a name appearing MORE THAN ONCE means those
 columns are SUMMED into that one key. This exists because CBS splits a single
-scored stat across multiple columns - e.g. `fg_u30` is scored as one
-number but CBS prints it as a `1-19` column and a `20-29` column - which a
-strictly positional map cannot express. `_` (a column the scoring engine does
-not use) is exempt: repeating `_` still discards every one of those columns
-and never creates a stat literally named `_`.
+number across multiple columns - e.g. `fg_att_u50`, a kicker's attempts under
+50 yards, is four columns on the page - which a strictly positional map cannot
+express. Sum only columns the league scores alike: until 2026-12-22 the `1-19`
+and `20-29` makes were summed into `fg_u30`, and they pay 1 and 2. `_` (a
+column the scoring engine does not use) is exempt: repeating `_` still
+discards every one of those columns and never creates a stat literally named
+`_`.
 """
 
 import datetime
@@ -636,8 +638,8 @@ def parse(path, group, week, profile_path=DEFAULT_PROFILE, season=2026):
                     % (path, name, len(block), len(fields)))
             # A field name repeated in `fields` means those columns are
             # SUMMED into that one key (see the module docstring) - e.g.
-            # CBS's `1-19` and `20-29` field-goal columns both feed
-            # `fg_u30`. The `_` skip runs BEFORE accumulation so a
+            # CBS's four sub-50 field-goal ATTEMPTS columns all feed
+            # `fg_att_u50`. The `_` skip runs BEFORE accumulation so a
             # repeated `_` (there will be many, marking columns the scoring
             # engine ignores) can never create a stat named `_`.
             stats = {}
@@ -670,9 +672,9 @@ def parse(path, group, week, profile_path=DEFAULT_PROFILE, season=2026):
             # ATTEMPTS columns (1-19, 20-29, 30-39, 40-49) onto the single
             # internal name `fg_att_u50` (repeated - see the summing rule
             # above); if a row produced it, the sub-50 MADE total (already
-            # sitting in `fg_u30`/`fg_30_39`/`fg_40_49`, which this does NOT
-            # consume - they stay scored normally) is subtracted from it here
-            # and the internal name is removed, so it never reaches a
+            # sitting in `fg_u20`/`fg_u30`/`fg_30_39`/`fg_40_49`; this does NOT
+            # consume them, they stay scored normally) is subtracted from it
+            # here and the internal name is removed, so it never reaches a
             # PlayerProjection's stats - the scoring engine has never heard
             # of it, deliberately (it is outside scoring.STAT_KEYS). A
             # profile that does not map it is unaffected: this is a no-op
@@ -681,7 +683,8 @@ def parse(path, group, week, profile_path=DEFAULT_PROFILE, season=2026):
             # `fg_missed` scores at -1 and a negative value here would pay
             # POINTS for a miss that didn't happen.
             if "fg_att_u50" in stats:
-                made_u50 = (stats.get("fg_u30", 0.0)
+                made_u50 = (stats.get("fg_u20", 0.0)
+                            + stats.get("fg_u30", 0.0)
                             + stats.get("fg_30_39", 0.0)
                             + stats.get("fg_40_49", 0.0))
                 missed_u50 = stats.pop("fg_att_u50") - made_u50

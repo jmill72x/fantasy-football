@@ -23,16 +23,29 @@ folding the collapse into `load_weekly` itself (rather than a helper a
 caller has to remember to call) is what makes this leak structurally
 impossible to reintroduce, not just fixed for today's four files.
 
-THE COLLAPSE IS LOUD, NOT SILENT. Two ids are collapsed only when their
-COMPLETE week-by-week stat history is identical (same weeks, same
-cbs_fpts, same every stat column) - see `_duplicate_id_groups`. That is
-deliberately NOT "same name": two real players who happen to share a name
-(a real case in this league - two same-named WRs on different teams) have
-different weekly lines and must never be merged; the test never even looks
-at name/team/pos. Every collapse that does happen is reported by name via
+WHO COUNTS AS THE SAME ENTITY (`_duplicate_id_groups`). Both halves are
+needed; neither is enough alone:
+
+  - the COMPLETE week-by-week history is identical (same weeks, same
+    cbs_fpts, same every stat column). Two real players can share a name (a
+    real case in this league - two same-named WRs on different teams), and
+    their different lines keep them apart.
+  - the normalized name and the position match. Until 2026-12-22 the history
+    alone decided, and the 2026 logs showed why it can't: 7 ids (9 rows)
+    were dropped as "duplicates" of other players, because a bench player who
+    played and did nothing has the same all-zero line as every other one. All
+    five real duplicates in the 2025 files match on name, team and position.
+
+The team is asked for only when the history is all zeros, which says nothing
+about who a row is. On a real history a differing team does not save a pair:
+one id can carry a stale team code, and letting it through is the leak.
+
+LOUD, NOT SILENT. Every collapse is reported by name via
 `DuplicateEntityWarning` AND a direct stderr print, naming the file, the
 display name, and every id involved - a bare count would hide exactly the
-kind of thing this exists to surface.
+kind of thing this exists to surface. Ids with one identical, non-zero history
+under DIFFERENT names are kept and reported the same way: over a week that is
+chance, over a season it is one player CBS renamed.
 """
 
 import csv
@@ -42,14 +55,17 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List
 
+from sffl.identity import normalize_name, normalize_team
+
 META = ("player_id", "name", "team", "pos", "week", "cbs_fpts")
 
 
 class DuplicateEntityWarning(UserWarning):
     """Two player_ids in one weekly file share a byte-identical stat history.
 
-    Raised by `load_weekly` when it collapses such a pair (see the module
-    docstring for why this matters to cross-validated calibration).
+    Raised by `load_weekly` when it collapses such a pair, and when it keeps
+    one because the names differ (see the module docstring for why this
+    matters to cross-validated calibration).
     """
 
 
@@ -141,36 +157,59 @@ def load_weekly(path):
 
 def _line_signature(line):
     """The part of a `WeeklyLine` that identifies a played week's OUTCOME -
-    week number, cbs_fpts, and every stat column - deliberately excluding
-    name/team/pos. Two ids are the same entity only if every week they
-    played produced the identical outcome; what CBS happened to print as
-    that entity's name is not part of the test (see the module docstring).
+    week number, cbs_fpts, and every stat column. Who played it is
+    `_identity`'s half of the test (see the module docstring).
     """
     return (line.week, line.cbs_fpts, tuple(sorted(line.stats.items())))
 
 
-def _duplicate_id_groups(lines):
-    """Group `player_id`s whose COMPLETE week-by-week stat history is
-    identical. Returns a list of id-lists, one list per group of >= 2 ids
-    that share a history; ids with a unique history are omitted entirely.
-    """
-    by_player = defaultdict(list)
-    for ln in lines:
-        by_player[ln.player_id].append(ln)
+def _all_zero(weeks):
+    return not any(w.cbs_fpts or any(w.stats.values()) for w in weeks)
 
+
+def _identity(weeks):
+    """Who an id's rows say it is: (normalized name, position), plus the team
+    when the history is all zeros (see the module docstring)."""
+    first = weeks[0]
+    team = normalize_team(first.team) if _all_zero(weeks) else None
+    return (normalize_name(first.name), first.pos, team)
+
+
+def _duplicate_id_groups(by_player):
+    """(same, lookalikes) from {player_id: [WeeklyLine, ...]}.
+
+    `same`: id-lists of >= 2 ids with one identical complete history AND one
+    identity - the same entity. `lookalikes`: id-lists of >= 2 ids with one
+    identical NON-ZERO history under different identities, one id for each.
+    """
     by_signature = defaultdict(list)
     for pid, weeks in by_player.items():
         signature = tuple(sorted(_line_signature(w) for w in weeks))
         by_signature[signature].append(pid)
 
-    return [ids for ids in by_signature.values() if len(ids) > 1]
+    same = []
+    lookalikes = []
+    for ids in by_signature.values():
+        by_identity = defaultdict(list)
+        for pid in ids:
+            by_identity[_identity(by_player[pid])].append(pid)
+        same.extend(group for group in by_identity.values() if len(group) > 1)
+        if len(by_identity) > 1 and not _all_zero(by_player[ids[0]]):
+            lookalikes.append([group[0] for group in by_identity.values()])
+    return same, lookalikes
+
+
+def _report(message):
+    warnings.warn(message, DuplicateEntityWarning, stacklevel=4)
+    print("  ** {0} **".format(message), file=sys.stderr)
 
 
 def _collapse_duplicate_entities(lines, path):
     """Collapse ids that are the SAME ENTITY (identical week-by-week stat
-    history) down to one, so a fit/holdout split can never separate one
-    player's own weeks into two different folds. See the module docstring
-    for why this belongs here rather than in a helper a caller could skip.
+    history under one name and position) down to one, so a fit/holdout split
+    can never separate one player's own weeks into two different folds. See
+    the module docstring for why this belongs here rather than in a helper a
+    caller could skip.
 
     Deterministic: within a duplicate group, the id that appears FIRST in
     the file (by row order) is kept; the other id(s)' rows are dropped
@@ -181,17 +220,24 @@ def _collapse_duplicate_entities(lines, path):
     it) and a direct `stderr` print (so a plain script run sees it even if
     warnings are filtered).
     """
-    dup_groups = _duplicate_id_groups(lines)
-    if not dup_groups:
-        return lines
-
     first_seen = {}
+    by_player = defaultdict(list)
     for i, ln in enumerate(lines):
         first_seen.setdefault(ln.player_id, i)
-
-    by_player = defaultdict(list)
-    for ln in lines:
         by_player[ln.player_id].append(ln)
+
+    dup_groups, lookalikes = _duplicate_id_groups(by_player)
+
+    for ids in lookalikes:
+        _report(
+            "IDENTICAL HISTORIES in {0}: {1} share one {2}-week stat history "
+            "under different names and were all KEPT. Over a week or two that "
+            "is chance; over a season it is one player under two names, and "
+            "his weeks can sit on both sides of a fit/holdout split.".format(
+                path,
+                ", ".join("{0!r} (id {1!r})".format(by_player[pid][0].name, pid)
+                          for pid in ids),
+                len(by_player[ids[0]])))
 
     drop_ids = set()
     for ids in dup_groups:
@@ -205,8 +251,7 @@ def _collapse_duplicate_entities(lines, path):
             "player's own weeks on both sides.".format(
                 path, sample.name, sample.team, sample.pos,
                 dropped, len(by_player[keep]), keep))
-        warnings.warn(message, DuplicateEntityWarning, stacklevel=3)
-        print("  ** {0} **".format(message), file=sys.stderr)
+        _report(message)
         drop_ids.update(dropped)
 
     return [ln for ln in lines if ln.player_id not in drop_ids]

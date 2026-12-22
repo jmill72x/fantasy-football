@@ -170,6 +170,24 @@ def test_the_output_loads_and_the_engine_never_scores_over_cbs(tmp_path):
     assert check["K"]["exact"] == 1
 
 
+def test_a_made_field_goal_under_20_yards_scores_what_cbs_pays(tmp_path):
+    """Invented row: 1-19 1 of 1 (1), 40-49 1 of 1 (4), XP 3 of 3 (3) = 8.
+    Summed into the 20-29 band it scored 9, one over CBS."""
+    rows = [("402", "FA", "Sho Tkick K • BBB",
+             ["@AAA", 12, 7, 80, 70, 3, 2, 2, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0,
+              3, 3, "8.00", 8])]
+    season = tmp_path / "cbs-weekly"
+    _unit(season, 3, "2026-09-29-results", pages=dict(PAGES, K=rows))
+    out = tmp_path / "logs"
+    gamelogs.build(str(season), str(out))
+    k = _read(str(out / "K.csv"))[0]
+    assert (k["fg_u20"], k["fg_u30"], k["fg_40_49"], k["fg_missed"]) == \
+        ("1", "0", "1", "0")
+    check = gamelogs.score_check(load_league("leagues/sffl/2026.yaml"),
+                                 load_weekly(str(out / "K.csv")))
+    assert check["K"] == {"n": 1, "exact": 1, "under": 0, "over": 0}
+
+
 def test_a_swapped_column_header_is_refused(tmp_path):
     swapped = HEADERS["RB-WR-TE"].replace("TAR REC", "REC TAR")
     page = tmp_path / "results-RB-WR-TE.txt"

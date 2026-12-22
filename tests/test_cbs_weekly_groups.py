@@ -112,7 +112,8 @@ def test_k_every_line_parses():
 def test_k_stats_land_in_the_right_slots():
     r = by_name(parse(K_FIXTURE, group="K", week=1))["Jake Bates"]
     assert r.pos == "K" and r.team == "DET"
-    assert r.stats["fg_u30"] == 0.4      # CBS 1-19 (0.0) + 20-29 (0.4)
+    assert r.stats["fg_u20"] == 0.0      # CBS 1-19
+    assert r.stats["fg_u30"] == 0.4      # CBS 20-29 only
     assert r.stats["fg_30_39"] == 0.6
     assert r.stats["fg_40_49"] == 0.8
     assert r.stats["xp_made"] == 3.4
@@ -143,10 +144,27 @@ def test_k_distance_bands_sum_to_the_total_fg_column():
     assert abs(band_sum - total_fg) <= 0.15
 
 
-def test_k_fg_under_30_sums_1_19_and_20_29():
-    r = by_name(parse(K_FIXTURE, group="K", week=1))["Jake Bates"]
-    # From the fixture row: 1-19 FG = 0.0, 20-29 FG = 0.4.
-    assert r.stats["fg_u30"] == 0.0 + 0.4
+@pytest.mark.parametrize("group,extra", [("K", ""), ("K-ROS", "\t3.0")])
+def test_k_a_1_19_make_is_its_own_band_and_not_a_miss(tmp_path, group, extra):
+    """The league pays 1 for a make under 20 yards and 2 for 20-29, so the
+    two columns must not be summed. The short make also has to come off the
+    sub-50 attempts, or fg_missed would charge -1 for a kick that was good.
+
+    Invented row: 1-19 1 of 1, 20-29 1 of 2 (one miss), XP 1 of 1.
+    1 + 2 - 1 + 1 = 3."""
+    from sffl.league import load_league
+    from sffl.scoring import score_game
+    page = tmp_path / "short.txt"
+    page.write_text(
+        "\tFA\tTest Kicker K • ARI\tNO\t1\t1\t1\t1\t1\t"
+        "2.0\t3.0\t1.0\t1.0\t1.0\t2.0\t0.0\t0.0\t0.0\t0.0\t"
+        "0.0\t0.0\t1.0\t1.0\t3.0" + extra + "\n")
+    r = parse(str(page), group=group, week=1)[0]
+    assert r.stats["fg_u20"] == 1.0
+    assert r.stats["fg_u30"] == 1.0
+    assert r.stats["fg_missed"] == 1.0
+    lg = load_league("leagues/sffl/2026.yaml")
+    assert score_game(lg, r.stats, "K") == 3
 
 
 def test_k_a_nonzero_50_plus_scores_as_fg_50_59_and_fg_60_is_absent():

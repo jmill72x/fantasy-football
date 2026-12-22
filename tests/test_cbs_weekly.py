@@ -125,7 +125,7 @@ def test_a_column_removed_from_the_stat_block_raises(tmp_path):
 
 
 def test_a_repeated_stat_name_sums_its_columns(tmp_path):
-    # fg_u30 is CBS's 1-19 plus its 20-29 column - rec_yds/rec_td here are
+    # fg_att_u50 is four of CBS's columns - rec_yds/rec_td here are
     # just two arbitrary real STAT_KEYS standing in for that mechanism
     # (post-IMPORTANT-3, a synthetic name like "a" would be refused at load).
     prof = tmp_path / "p.yaml"

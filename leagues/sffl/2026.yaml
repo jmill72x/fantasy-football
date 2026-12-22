@@ -72,7 +72,11 @@ points:
   rec_2pt: 2
   off_fum_rec_td: 4
   xp_made: 1
-  fg_under_30: 2
+  # The rule is 1 per field goal plus a distance bonus that starts at 20 yards
+  # (design spec, "Kicking"), so a make under 20 pays 1. CBS paid 1 on all three
+  # made in 2026 weeks 1-14.
+  fg_under_20: 1
+  fg_under_30: 2             # 20-29 yards
   fg_30_39: 3
   fg_40_49: 4
   fg_50_59: 5
