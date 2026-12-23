@@ -55,6 +55,7 @@ so the same bounds must hold here.
 """
 
 import http.client
+import io
 import json
 import os
 import shutil
@@ -62,6 +63,7 @@ import shutil
 import pytest
 
 from sffl import cli
+from sffl.capture import CaptureError
 from sffl.capture import SessionExpired
 
 ROSTER_FIXTURE = "tests/fixtures/cbs_team_page.txt"
@@ -322,6 +324,58 @@ def test_a_failed_capture_still_names_the_login_fix(alert_env, capsys):
     _code, out = alert_env.run(capsys)
     assert "ROSTER PAGE UNREADABLE" not in out
     assert "cbs_login.py" in out
+
+
+# One plain line on stderr says why a run exits 1. On Sunday 2026-12-20 the
+# job's .err showed "finished, exit 1" and nothing else: the reason was only in
+# the digest text in the .log.
+
+def _error_lines(alert_env, capsys, monkeypatch, *extra):
+    err = io.StringIO()
+    monkeypatch.setattr("sys.stderr", err)
+    code, out = alert_env.run(capsys, *extra)
+    return code, out, [l for l in err.getvalue().splitlines()
+                       if l.startswith("ERROR: ")]
+
+
+def test_a_signed_out_cbs_session_is_one_plain_line_on_stderr(
+        alert_env, capsys, monkeypatch):
+    alert_env.fail_capture(SessionExpired(
+        "https://www.cbssports.com/login?xurl=x returned the CBS sign-in page"))
+    code, _out, lines = _error_lines(alert_env, capsys, monkeypatch)
+    assert code == 1
+    assert lines == [
+        "ERROR: friday alert: CBS signed us out, so the digest had no roster, "
+        "lineup or start/sit advice. Fix: Jeff logs in again with "
+        "./.venv/bin/python ops/cbs_login.py"]
+
+
+def test_other_problems_share_the_one_stderr_line(
+        alert_env, capsys, monkeypatch):
+    alert_env.fail_group("K", CaptureError("K page\nreturned nothing"))
+    code, out, lines = _error_lines(
+        alert_env, capsys, monkeypatch,
+        "--injuries", str(alert_env.tmp / "never-written.json"))
+    assert code == 1
+    assert "BEST LINEUP" in out
+    assert lines == [
+        "ERROR: friday alert: projections page not read: K; the injury file "
+        "is missing, unreadable or old"]
+
+
+def test_a_failed_capture_that_is_not_a_login_does_not_blame_the_login(
+        alert_env, capsys, monkeypatch):
+    alert_env.fail_capture(CaptureError(
+        "https://x.test/teams returned\nan empty page"))
+    code, _out, (line,) = _error_lines(alert_env, capsys, monkeypatch)
+    assert code == 1
+    assert line == ("ERROR: friday alert: the CBS pages could not be used: "
+                    "https://x.test/teams returned an empty page")
+
+
+def test_a_clean_run_puts_no_error_on_stderr(alert_env, capsys, monkeypatch):
+    code, _out, lines = _error_lines(alert_env, capsys, monkeypatch)
+    assert (code, lines) == (0, [])
 
 
 # --- C2: the injuries file ------------------------------------------------

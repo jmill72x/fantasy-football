@@ -1893,7 +1893,7 @@ def _cmd_alert(args):
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
                             BoardRow, STALE_PROJECTIONS_HOURS, compose)
     from sffl.calibrate import load_curves
-    from sffl.capture import CaptureError, capture
+    from sffl.capture import CaptureError, SessionExpired, capture
     from sffl.pool import score_season, score_season_calibrated
     from sffl.trade import games_remaining, rank_targets
     from sffl.cbs_weekly import (WEEK_MISMATCH_RATIO, read_report_stamp,
@@ -1950,6 +1950,7 @@ def _cmd_alert(args):
     official_week = None
 
     capture_error = None
+    signed_out = False
     # True when `capture_error` is the roster page refusing to parse
     # (`cbs_roster.RosterUnreadable`), not a failed capture.
     roster_unreadable = False
@@ -2590,6 +2591,7 @@ def _cmd_alert(args):
         projections_capture_error = str(exc)
     except (CaptureError, ValueError) as exc:
         capture_error = str(exc)
+        signed_out = isinstance(exc, SessionExpired)
         # A subclass of ValueError, so the same suppression; only the
         # digest's heading and fix differ (see `compose`).
         roster_unreadable = isinstance(exc, RosterUnreadable)
@@ -2876,6 +2878,38 @@ def _cmd_alert(args):
         body = "\n".join(season_mod.banner(season_mismatches)) + "\n\n" + body
 
     print(body)
+
+    # ONE PLAIN LINE ON STDERR saying what was wrong (2026-12-23). The digest
+    # above says it at length, but on stdout; on Sunday 12-20 the job's .err
+    # file held only "finished, exit 1". Delivery is not known yet: a failed
+    # one prints its own line below, and run_alert.sh adds an ERROR line of its
+    # own to every failed alert. A new reason for the exit code at the end of
+    # this function belongs here too.
+    problems = [words for bad, words in (
+        (season_mismatches, "a season value is from another season"),
+        (signed_out, "CBS signed us out, so the digest had no roster, lineup "
+                     "or start/sit advice. Fix: Jeff logs in again with "
+                     "./.venv/bin/python ops/cbs_login.py"),
+        (capture_error and not signed_out,
+         "the CBS pages could not be used: "
+         + " ".join((capture_error or "").split())[:200]),
+        (projections_capture_error, "no projections page could be used"),
+        (group_failures and not projections_capture_error,
+         "projections page not read: "
+         + ", ".join(group for group, _reason in group_failures)),
+        (week_mismatch, "the projections are for another week"),
+        (stale_projections, "the projections are out of date"),
+        (injury_fetch_failed,
+         "the injury file is missing, unreadable or old"),
+        (designation_failures, "CBS's injury labels could not be read"),
+        (cross_group_duplicates or residual_projection_duplicates,
+         "duplicate projection rows"),
+        (id_coverage_losses, "a projections page came back without CBS ids"),
+        (id_name_disagreements, "a roster row's CBS id and name disagree"),
+    ) if bad]
+    if problems:
+        print("ERROR: %s alert: %s" % (args.kind, "; ".join(problems)),
+              file=sys.stderr)
 
     # TAP-TO-CLAIM. Each waiver target gets a link - an ntfy button, a line
     # in the Discord post - that opens CBS with the add ALREADY STAGED

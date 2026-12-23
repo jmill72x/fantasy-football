@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1535` passed
+- full_suite: `1543` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -44,8 +44,24 @@ Jeff's re-login on 12-18 looped on CBS's captcha in Playwright's bundled Chromiu
 `--disable-blink-features=AutomationControlled`. Login, headless capture and
 lineup/claim all use it, because a profile written by Chrome 159 is not safe to open in
 the older bundled Chromium. Chrome must stay installed at `/Applications/Google
-Chrome.app` (Playwright's fixed path, so launchd needs no PATH). Unverified until Jeff's
-login and the next job run: whether CBS's check passes, and headless Chrome capture.
+Chrome.app` (Playwright's fixed path, so launchd needs no PATH). Verified by the Tuesday
+12-22 16:45 job: signed in, every page captured headless, exit 0.
+
+## CBS SIGN-OUT 12-18 TO 12-22, and why an exit 1 had no reason (2026-12-23)
+
+- **What failed:** the CBS session ended between Tue 12-15 and Fri 12-18. The Friday 12-18
+  and Sunday 12-20 digests went out, but said only `CAPTURE FAILED` and the login command:
+  no roster, lineup or start/sit. Tuesday 12-22 ran clean on the renewed login.
+- **Data not collected:** week 15's Friday and Sunday pages (projections, roster), and week
+  14's Friday copy of the results, the one after stat corrections. Week 15's Tuesday pages
+  and results and week 14's first results are in the archive. Sweep 1 (01-13) takes week
+  14's results again, and week 15's projections as CBS serves them that day. The
+  roster pages, and the projections as they stood on 12-18 and 12-20, are gone.
+- **The fix:** `sffl alert` prints one `ERROR: <kind> alert: <problem>` line to stderr, and
+  `ops/run_alert.sh` adds `ERROR: the alert failed (exit N)` for any failed alert. A failed
+  collection no longer says "the alert itself already ran" when the alert failed first.
+- **Not fixed:** nothing notices a dead session before the job does. A lapse still costs
+  that day's advice.
 
 ## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
 

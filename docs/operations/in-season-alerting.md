@@ -162,6 +162,9 @@ tail logs/alert-tuesday.err
 tail logs/alert-friday.err
 tail logs/alert-sunday.err
 ```
+Since 2026-12-23 every failed run says why in one `ERROR:` line there: `ERROR: friday
+alert: CBS signed us out, ...` names the problem, and `ERROR: the alert failed (exit 1)`
+follows any failed alert (alone, it means the delivery failed: read the `.log`).
 The logs are append-only and keep every run since August. Since 2026-11-11 each run
 starts and ends with a dated line in both files (`=== run_alert friday (live) started
 2026-11-13 16:45:02 EST ===`, then `... finished, exit 0 <date> ===`, or `... finished,
@@ -464,7 +467,8 @@ download. you don't need my permission each time for that."
 - **Auth:** the Pi and GitHub take `~/.ssh/id_ed25519` directly, with no agent and no
   prompt (`BatchMode=yes`). Checked from an empty environment on 2026-10-19.
 
-**If it fails,** the digest has already gone out. The log shows `COLLECT FAILED <where>
+**If it fails,** the digest has already gone out (when the digest failed too, as with a
+signed-out CBS session, the `.err` line says so). The log shows `COLLECT FAILED <where>
 <unit>: <reason>`, the `.err` log says `ERROR: weekly data collection failed`, a short
 "SFFL data collection FAILED" note goes to ntfy and #john-madden, and the job exits
 non-zero. A push that failed goes out with the next run's push.

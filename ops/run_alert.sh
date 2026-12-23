@@ -297,6 +297,12 @@ run_child "$PY" -I ops/run_module.py sffl.cli alert \
   # not "fix" this by quoting it - quoting would pass a single empty-string
   # argument to argparse on the no-flag path instead of omitting the flag.
 ALERT_RC=$?
+# Every failed alert leaves a line in the .err file, whatever its cause: Sunday
+# 2026-12-20 showed only "finished, exit 1". `sffl alert` names a content
+# problem in its own ERROR line just above; a delivery failure is in the .log.
+if [ "$ALERT_RC" -ne 0 ]; then
+    echo "ERROR: the alert failed (exit $ALERT_RC); the reason is in the line above, or in logs/alert-$KIND.log" >&2
+fi
 
 # WEEKLY DATA COLLECTION - after the digest has gone out, so it can never stop
 # or delay it, and never on a dry run (a rehearsal's captures are not a
@@ -333,7 +339,12 @@ if [ -z "$DRY_RUN_FLAG" ]; then
       --notify
     COLLECT_RC=$?
     if [ "$COLLECT_RC" -ne 0 ]; then
-        echo "ERROR: weekly data collection failed (exit $COLLECT_RC); the alert itself already ran" >&2
+        if [ "$ALERT_RC" -eq 0 ]; then
+            COLLECT_NOTE="the alert itself already ran"
+        else
+            COLLECT_NOTE="the alert had failed before it"
+        fi
+        echo "ERROR: weekly data collection failed (exit $COLLECT_RC); $COLLECT_NOTE" >&2
     fi
 else
     echo "dry run: weekly data collection skipped"

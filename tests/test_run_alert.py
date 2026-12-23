@@ -263,6 +263,28 @@ def test_a_failed_collect_is_the_exit_code_when_the_alert_passed(tree):
     assert _stamps(r.stdout)[-1][:3] == ("tuesday", "live", "finished, exit 4")
 
 
+@pytest.mark.parametrize("alert_rc,collect_rc", [(1, 0), (1, 1), (0, 1), (0, 0)])
+def test_a_non_zero_run_always_leaves_a_reason_line_in_the_err_file(
+        tree, alert_rc, collect_rc):
+    # Sunday 12-20 (1, 0) ended "finished, exit 1" with no other line, and
+    # Friday 12-18 (1, 1) blamed only the collection, though the digest had
+    # failed first.
+    py = tree / ".venv" / "bin" / "python"
+    py.write_text(PY_STUB.replace(
+        "    exit 0 ;;\n  collect) exit 0 ;;",
+        "    exit %d ;;\n  collect) exit %d ;;" % (alert_rc, collect_rc)))
+    r, _lines, _ = _run(tree, "sunday")
+    assert r.returncode == (alert_rc or collect_rc)
+    errors = [l for l in r.stderr.splitlines() if l.startswith("ERROR: ")]
+    assert len(errors) == alert_rc + collect_rc, r.stderr
+    if alert_rc:
+        assert "the alert failed (exit 1)" in errors[0]
+        assert "logs/alert-sunday.log" in errors[0]
+    if collect_rc:
+        assert "weekly data collection failed (exit 1)" in errors[-1]
+        assert ("the alert itself already ran" in errors[-1]) == (not alert_rc)
+
+
 # The "finished" line comes from an EXIT trap (Ultron, 11-12), so a run that
 # dies early still closes its block: a `set -u` abort keeps its exit code, and
 # a TERM still ends the script by that signal (launchd sees the same status).
