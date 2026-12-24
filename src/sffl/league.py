@@ -12,6 +12,7 @@ class LeagueProfile(object):
         self.raw = raw
         self.name = raw["name"]
         self.season = int(raw["season"])
+        self.trade_deadline = raw.get("trade_deadline")   # a date, or None
         self.teams = int(raw["teams"])
         self.budget = int(raw["budget"])
         self.roster_size = int(raw["roster_size"])
@@ -84,6 +85,12 @@ class LeagueProfile(object):
     def surplus(self):
         """Money above the $1 minimum every roster spot costs."""
         return self.total_capital() - self.total_spots()
+
+    def trades_open(self, day):
+        """Can a trade still be made on `day`? The deadline day counts. One
+        from another season (a copied profile) or none at all closes nothing."""
+        last = self.trade_deadline
+        return last is None or last.year != self.season or day <= last
 
 
 def load_league(path):

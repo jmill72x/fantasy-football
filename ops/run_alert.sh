@@ -193,6 +193,23 @@ if [ "${SFFL_CBS_DESIGNATIONS:-1}" = "1" ]; then
     CBS_DESIGNATIONS_FLAG="--cbs-designations"
 fi
 
+# A HOLIDAY OR SATURDAY GAME DAY'S EXTRA DIGEST (2026-12-23). When it is due,
+# ops/run_gameday.sh runs `sunday` with SFFL_GAME_DAY set to the weekday: the
+# same digest under that day's name. launchd never sets it. Friday's leaves
+# ESPN out: ESPN allows one call per 12 hours, and the regular Friday digest at
+# 16:45 needs it for the weekend's games.
+GAME_DAY_FLAG=""
+NO_ESPN_FLAG=""
+LOG_NAME="alert-$KIND"
+case "${SFFL_GAME_DAY:-}" in
+    "") ;;
+    Wednesday|Thursday|Friday|Saturday)
+        GAME_DAY_FLAG="--game-day $SFFL_GAME_DAY"
+        LOG_NAME="gameday"
+        if [ "$SFFL_GAME_DAY" = "Friday" ]; then NO_ESPN_FLAG="--no-espn"; fi ;;
+    *) echo "WARN: SFFL_GAME_DAY is not Wednesday to Saturday; ignored" >&2 ;;
+esac
+
 # The direct fetch gets a hard limit, enforced by killing it: each request has
 # its own timeouts, but a stuck run must never hold the digest. The mini has
 # no `timeout` binary, so perl's alarm does it (SIGALRM survives the exec and
@@ -266,7 +283,8 @@ else
         "$PY" -I ops/run_module.py sffl.cli injuries-fetch \
         --kind "$FETCH_KIND" \
         --out "$INJ" \
-        --allow-live-path
+        --allow-live-path \
+        $NO_ESPN_FLAG
     FETCH_RC=$?
     if [ "$FETCH_RC" -ne 0 ]; then
         rm -f "$INJ" "$INJ.tmp"
@@ -290,18 +308,19 @@ run_child "$PY" -I ops/run_module.py sffl.cli alert \
   --curves calibration/2025.yaml \
   --injuries "$INJ" \
   $CBS_DESIGNATIONS_FLAG \
+  $GAME_DAY_FLAG \
   $DRY_RUN_FLAG
-  # ^ deliberately unquoted (both flags): DRY_RUN_FLAG is either "" (contributes zero
-  # words - the empty-string default case) or the single word "--dry-run"
-  # (no embedded whitespace/glob chars to mis-split), so this is safe. Do
+  # ^ deliberately unquoted (all three flags): each is either "" (contributes zero
+  # words - the empty-string default case) or fixed words set above
+  # (no glob chars, split only where meant), so this is safe. Do
   # not "fix" this by quoting it - quoting would pass a single empty-string
   # argument to argparse on the no-flag path instead of omitting the flag.
 ALERT_RC=$?
 # Every failed alert leaves a line in the .err file, whatever its cause: Sunday
-# 2026-12-20 showed only "finished, exit 1". `sffl alert` names a content
-# problem in its own ERROR line just above; a delivery failure is in the .log.
+# 2026-12-20 showed only "finished, exit 1". `sffl alert` names the problem in
+# its own ERROR line just above; a crash or a kill leaves only this one.
 if [ "$ALERT_RC" -ne 0 ]; then
-    echo "ERROR: the alert failed (exit $ALERT_RC); the reason is in the line above, or in logs/alert-$KIND.log" >&2
+    echo "ERROR: the alert failed (exit $ALERT_RC); the reason is in the line above, or in logs/$LOG_NAME.log" >&2
 fi
 
 # WEEKLY DATA COLLECTION - after the digest has gone out, so it can never stop

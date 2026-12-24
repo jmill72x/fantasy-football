@@ -130,7 +130,8 @@ playwright install chromium` and log in to CBS with `./.venv/bin/python ops/cbs_
 Check the league's settings on CBS for any change since last season.
 
 - **No change:** copy `leagues/sffl/2026.yaml` to `leagues/sffl/2027.yaml`, set
-  `season: 2027`, and point `DEFAULT_LEAGUE` (`src/sffl/cli.py:32`) at it. The alert job
+  `season: 2027` and `trade_deadline` (CBS's `/rules` page; last season's date is ignored,
+  so the Tuesday digest would suggest trades all year), and point `DEFAULT_LEAGUE` (`src/sffl/cli.py:32`) at it. The alert job
   passes no `--league`, so the default is what it uses. Until this is done, a `--year 2027`
   run and every alert from 2027-03-01 print `STALE SEASON VALUE` for the profile (above).
   `tests/test_season.py` checks that the default profile's `season:` matches the year in

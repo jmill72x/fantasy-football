@@ -405,6 +405,72 @@ def test_a_clean_run_puts_no_error_on_stderr(alert_env, capsys, monkeypatch):
     assert (code, lines) == (0, [])
 
 
+def test_an_err_file_that_cannot_be_written_never_costs_the_alert(
+        alert_env, monkeypatch):
+    # Ultron, 12-23: the line used to be printed before the sends, so a full
+    # disk on a run that already had a problem would have stopped the digest.
+    class _FullDisk(io.StringIO):
+        def write(self, text):
+            if text.startswith("ERROR: "):
+                raise OSError(28, "No space left on device")
+            return len(text)
+
+    alert_env.fail_capture(CaptureError("x"))
+    monkeypatch.setattr("sys.stderr", _FullDisk())
+    with pytest.raises(OSError):
+        cli.main(["alert", "--kind", "friday", "--week", "1", "--dry-run",
+                  "--out-dir", str(alert_env.tmp / "out")])
+    assert len(alert_env.job_calls) == 1
+
+
+def test_a_failed_delivery_is_named_on_stderr(alert_env, capsys, monkeypatch):
+    alert_env.job_answers(False, True, "its Discord post failed")
+    code, _out, lines = _error_lines(alert_env, capsys, monkeypatch)
+    assert code == 1
+    assert lines == ["ERROR: friday alert: delivery: its Discord post failed"]
+
+
+@pytest.mark.parametrize("pages,rest", [
+    (("K",), "projections page not read: K"),
+    (("RB-WR-TE", "TQB", "K", "DST"), "no projections page could be used"),
+])
+def test_a_sign_out_after_the_roster_page_is_named(
+        alert_env, capsys, monkeypatch, pages, rest):
+    for group in pages:
+        alert_env.fail_group(group, SessionExpired("the sign-in page"))
+    code, out, (line,) = _error_lines(alert_env, capsys, monkeypatch)
+    assert code == 1
+    assert line == (
+        "ERROR: friday alert: CBS signed us out after the roster page, so "
+        "advice is missing. Fix: Jeff logs in again with "
+        "./.venv/bin/python ops/cbs_login.py; " + rest)
+    # The digest never says the login is fine when it is the fix.
+    assert "NOT a login problem" not in out
+
+
+def test_a_game_day_digest_is_titled_by_its_day(alert_env, capsys):
+    code, out = alert_env.run(capsys, "--kind", "sunday",
+                              "--game-day", "Friday")
+    assert code == 0
+    (call,) = alert_env.job_calls
+    assert (call["kind"], call["title"], call["severity"]) == (
+        "sunday", "SFFL Friday game day", "critical")
+    assert call["body"].startswith("Friday inactives\n")
+
+
+@pytest.mark.parametrize("day,suggests", [
+    ((2026, 12, 10), True), ((2026, 12, 11), False), ((2027, 1, 5), False)])
+def test_trades_stop_after_the_deadline(alert_env, capsys, monkeypatch, day,
+                                        suggests):
+    # The 12-15 and 12-22 digests suggested trades nobody could make.
+    import datetime
+    monkeypatch.setattr("sffl.season.today", lambda: datetime.date(*day))
+    urls = _record_capture_urls(monkeypatch)
+    code, out = alert_env.run(capsys, "--kind", "tuesday")
+    assert ("TRADE TARGETS" in out) == suggests
+    assert any("restofseason" in u for u in urls) == suggests
+
+
 # --- C2: the injuries file ------------------------------------------------
 
 def test_a_missing_injuries_file_is_reported_not_rendered_as_a_quiet_week(

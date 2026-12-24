@@ -109,6 +109,20 @@ def test_a_lineup_that_disagrees_with_the_flex_count_is_rejected():
         LeagueProfile(raw)
 
 
+def test_the_trade_deadline_closes_trades_the_day_after():
+    import datetime
+    raw = _raw()
+    lg = LeagueProfile(raw)
+    assert lg.trade_deadline == datetime.date(2026, 12, 10)
+    assert lg.trades_open(datetime.date(2026, 12, 10))
+    assert not lg.trades_open(datetime.date(2026, 12, 11))
+    # A profile copied for next season with the old date closes nothing.
+    raw["season"] = 2027
+    assert LeagueProfile(raw).trades_open(datetime.date(2027, 10, 1))
+    del raw["trade_deadline"]
+    assert LeagueProfile(raw).trades_open(datetime.date(2027, 12, 31))
+
+
 def test_a_lineup_slot_naming_an_unknown_position_is_rejected():
     """Built from the parsed dict, not by string-replacing the YAML: the file
     is column-aligned, and a test that depends on its incidental whitespace

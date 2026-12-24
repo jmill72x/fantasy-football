@@ -1042,16 +1042,12 @@ def test_a_benched_bye_player_reads_as_bye_not_as_a_data_problem():
 
 # ------------------------------------------------------- next week's byes
 #
-# CBS processes waivers Wednesday ~2am, so a claim must be in by Tuesday
-# night. A warning that fires ON the bye week cannot be acted on. Friday of
-# week N is four days of runway; Sunday of week N is the LAST automated
-# message before that deadline.
+# CBS processes claims Tuesday to Saturday nights. A warning that fires ON
+# the bye week is late; this one leaves days to claim a replacement.
 
 def test_tuesday_lists_next_weeks_byes_in_full():
-    # TUESDAY, not Friday: drop/add opens Tuesday and CBS processes waivers
-    # ~2am Wednesday, so Tuesday is the only run whose claim advice can still
-    # be acted on. Friday used to carry this and told Jeff a claim had to be
-    # in "by Tuesday night" - in a message that fired after that deadline.
+    # TUESDAY, not Friday: drop/add opens Tuesday, so it is the planning
+    # message.
     msg = compose("tuesday", 2, [], BOARD_LINEUP, [], next_week=6,
                   next_bye=[("Evan McPherson", "K"), ("Ja'Marr Chase", "WR")])
     assert "NEXT WEEK (6) ON BYE" in msg
@@ -1059,8 +1055,7 @@ def test_tuesday_lists_next_weeks_byes_in_full():
 
 
 def test_friday_no_longer_lists_the_full_bye_shopping_list():
-    # By Friday the claim deadline has passed; the useful thing left is the
-    # hole warning, not a list to shop from.
+    # Friday keeps the hole warning, not a list to shop from.
     msg = compose("friday", 2, [], BOARD_LINEUP, [], next_week=6,
                   next_bye=[("Evan McPherson", "K")])
     assert "ON BYE" not in msg
@@ -1076,14 +1071,15 @@ def test_sunday_does_not_repeat_the_full_bye_list():
 
 
 def test_an_uncoverable_slot_is_warned_on_BOTH_days():
-    # The one thing that cannot be fixed after kickoff, and Sunday is the
-    # last automated touch before the Tuesday deadline.
+    # The one thing that cannot be fixed after kickoff.
     for kind in ("friday", "sunday"):
         msg = compose(kind, 2, [], BOARD_LINEUP, [], next_week=6,
                       next_bye=[("Evan McPherson", "K")],
                       next_week_holes=["K"])
         assert "NEXT WEEK (6) YOU CANNOT FILL: K" in msg, kind
-        assert "Tuesday night" in msg, kind
+        assert ("CBS processes claims overnight, Tuesday to Saturday."
+                in msg), kind
+        assert "2am" not in msg and "Tuesday night" not in msg, kind
 
 
 def test_the_hole_warning_outranks_the_rest_of_the_digest():
@@ -1108,10 +1104,8 @@ def test_no_lookahead_data_renders_nothing():
 
 # ------------------------------------------------- the three kinds are distinct
 #
-# Drop/add opens Tuesday in this league and CBS processes waivers ~2am
-# Wednesday. Before 2026-09-16 the planning content rode on the FRIDAY run,
-# which told Jeff a claim had to be in "by Tuesday night" in a message that
-# fired after that deadline had already passed.
+# Drop/add opens Tuesday in this league, so the planning content rides on the
+# Tuesday run (before 2026-09-16 it was Friday's).
 
 def test_all_three_kinds_compose_and_read_differently():
     kinds = ("tuesday", "friday", "sunday")
@@ -1135,12 +1129,30 @@ def test_only_tuesday_carries_the_claim_shopping_list():
     assert "NEXT WEEK (6) ON BYE" in msg
 
 
-def test_tuesdays_subtitle_states_the_processing_deadline():
-    # The whole reason this run exists. If the subtitle stops saying when
-    # claims process, the run has lost its point.
+def test_tuesdays_subtitle_says_every_night_claims_run():
+    # CBS's /rules page: Tuesday to Saturday nights. Until 2026-12-23 it said
+    # "~2am Wednesday", as if there were no second chance.
     msg = compose("tuesday", 2, [], BOARD_LINEUP, [])
-    assert "Wednesday" in msg
-    assert "Drop/add is open" in msg
+    assert msg.splitlines()[1] == (
+        "Drop/add is open. CBS processes claims overnight, Tuesday to "
+        "Saturday.")
+
+
+def test_a_game_days_digest_is_headed_by_its_own_day():
+    plain = compose("sunday", 2, [CHUBB_OUT], LINEUP, [])
+    msg = compose("sunday", 2, [CHUBB_OUT], LINEUP, [], game_day="Friday")
+    assert msg.splitlines()[:2] == [
+        "Friday inactives",
+        "What changed since the last report. Kickoff is close."]
+    assert msg.splitlines()[2:] == plain.splitlines()[2:]
+
+
+def test_a_sign_out_after_the_roster_page_names_the_login():
+    msg = compose("friday", 2, [], LINEUP, [], projections_capture_error="x",
+                  signed_out=True)
+    assert "CBS signed us out after your roster was read" in msg
+    assert "Fix: ./.venv/bin/python ops/cbs_login.py" in msg
+    assert "NOT a login problem" not in msg and "will not help" not in msg
 
 
 # ------------------------------------------------------------ waiver targets
@@ -1166,8 +1178,7 @@ def test_tuesday_names_who_to_add_and_who_to_drop_for_him():
 
 
 def test_the_claim_block_sits_above_the_lineup():
-    # The waiver window is the only deadline in the digest that expires
-    # before the next one is sent.
+    # A claim's deadline can pass before the next digest is sent.
     msg = compose("tuesday", 2, [], BOARD_LINEUP, [],
                   waiver_targets=[_wt("Some Back", "RB", 4.25, "Rico Dowdle")])
     assert msg.index("WAIVER TARGETS") < msg.index("BEST LINEUP")
@@ -1219,33 +1230,27 @@ def test_empty_intel_with_hidden_items_says_both():
     assert "2 older item(s) hidden" in block
 
 
-# ------------------------------------------------ Friday waiver targets
+# ------------------------------------------------ when a target clears
 #
 # Jeff, 2026-10-02: Friday had no waiver targets, "that needs to be added,
-# just like Tue". After Wednesday's run every free agent carries his own
-# clear date ("W (10/3)"), so Friday tags each row instead of borrowing
-# Tuesday's single "~2am Wednesday" deadline.
+# just like Tue". Every free agent carries his own clear date ("W (10/3)"),
+# on a Tuesday too (12-08 had two dates on one page), so each row is tagged.
 
-def test_friday_shows_waiver_targets_with_each_players_clear_date():
-    msg = compose("friday", 2, [], BOARD_LINEUP, [], waiver_targets=[
+@pytest.mark.parametrize("kind", ["tuesday", "friday"])
+def test_waiver_targets_show_each_players_clear_date(kind):
+    msg = compose(kind, 2, [], BOARD_LINEUP, [], waiver_targets=[
         ("Some Back", "RB", 3.1, "Rico Dowdle", "1", "W (10/3)")])
     block = _block(msg, "WAIVER TARGETS")
+    assert "(each shows when he clears):" in block
     assert "Some Back" in block and "Rico Dowdle" in block
     assert "waivers, clears 10/3" in block
-    assert "2am Wednesday" not in block
+    assert "2am" not in msg
 
 
 def test_a_true_free_agent_says_add_now():
     msg = compose("friday", 2, [], BOARD_LINEUP, [], waiver_targets=[
         ("Some Back", "RB", 3.1, "Rico Dowdle", "1", "FA")])
     assert "free agent - add now" in msg
-
-
-def test_tuesday_keeps_its_single_deadline_and_no_per_row_tag():
-    msg = compose("tuesday", 2, [], BOARD_LINEUP, [], waiver_targets=[
-        ("Some Back", "RB", 3.1, "Rico Dowdle", "1", "W (10/3)")])
-    assert "claims process ~2am Wednesday" in msg
-    assert "clears 10/3" not in msg
 
 
 # --------------------------------------------- the direct feed (2026-10-20)

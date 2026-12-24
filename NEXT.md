@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1602` passed
+- full_suite: `1658` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -86,8 +86,34 @@ Chrome.app` (Playwright's fixed path, so launchd needs no PATH). Verified by the
 - **The fix:** `sffl alert` prints one `ERROR: <kind> alert: <problem>` line to stderr, and
   `ops/run_alert.sh` adds `ERROR: the alert failed (exit N)` for any failed alert. A failed
   collection no longer says "the alert itself already ran" when the alert failed first.
-- **Not fixed:** nothing notices a dead session before the job does. A lapse still costs
-  that day's advice.
+- **A dead session is noticed before the job** once the login check below is scheduled.
+  Until then a lapse still costs that day's advice.
+
+## LOGIN CHECK AND GAME-DAY DIGESTS (2026-12-23, board 16e1b6e7)
+
+Built on the JarvisOS alert change above. How both work, and the times:
+`docs/operations/in-season-alerting.md`, "The login check, and digests on holidays and
+Saturdays".
+
+- **New:** `sffl login-check` (0 in, 3 out and one alert, 4 no usable answer), `sffl
+  kickoffs [--due]`, `src/sffl/gameday.py`, `ops/run_gameday.sh login|digest`, and
+  `sffl alert --game-day <weekday>`.
+- **Not scheduled yet.** Two LaunchAgents are Vision's to make and Jeff's to approve. Name
+  them outside `com.sffl.alert.*`: tests read that pattern as digest kinds.
+- **The schedule is CBS's team page**, not an NFL feed: the repo has none, and the page
+  already carries every rostered player's kickoff. Replayed on all 26 archived pages: an
+  extra digest on Thanksgiving, Black Friday and the Saturday of week 15, Christmas Friday
+  and the Saturday of week 16, and on no ordinary day.
+- **Stale lines gone:** no trade block after `trade_deadline` (league profile), which also
+  ends Tuesday's rest-of-season pages in the archive for the season; claims "overnight,
+  Tuesday to Saturday"; Tuesday's targets show their own clear dates, like Friday's.
+- **The `ERROR:` line** is printed after the sends, names a failed delivery, and names a
+  sign-out that starts after the roster page.
+- **Not verified live:** the check against CBS, and an extra digest. Christmas Friday is
+  the first real one.
+- **Still open:** a browser error that isn't a timeout (the network down, a refused
+  connection) isn't a `CaptureError`, so it would end `sffl alert` in a traceback with no
+  digest. `login-check` handles it.
 
 ## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
 

@@ -1,0 +1,141 @@
+"""When a game day needs a digest of its own, and the words of the CBS
+sign-out alert. PURE: no I/O, no network, no clock (the caller passes `now`).
+
+THE SCHEDULE. This repo holds no NFL schedule. CBS's team page does the job:
+it prints every rostered player's kickoff ("Fri 1:00pm EST"), so the page the
+last alert saved says when Jeff's own games start, moved games included, with
+nothing to keep up by hand. A game with none of his players in it is not seen,
+and does not need a lineup.
+
+THE RULE (board 16e1b6e7). The regular digests (Tuesday and Friday 16:45,
+Sunday 11:45) come before the usual games: Thursday night, Sunday afternoon,
+Monday night. A holiday or Saturday game can start before the day's digest, or
+on a day with none, so from Wednesday to Saturday a day whose first kickoff no
+digest of that day precedes gets an extra one. It goes out at the last of
+`SLOTS` that leaves `LEAD` before that kickoff: the slots sit 75 minutes ahead
+of the NFL's usual 13:00, 16:30 and 20:00 starts, just after the inactives.
+Thursday night is left out on purpose: it is every week's game, and Tuesday's
+digest covers it. So are Sunday's morning games in Europe.
+
+Times are the Mac's own, which is Eastern, like CBS's.
+"""
+
+import datetime
+import re
+from collections import namedtuple
+
+WED, THU, FRI, SAT = 2, 3, 4, 5
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+             "Saturday", "Sunday")
+
+# weekday -> the regular digest's time (ops/com.sffl.alert.*.plist).
+DIGESTS = {1: datetime.time(16, 45), FRI: datetime.time(16, 45),
+           6: datetime.time(11, 45)}
+
+# When the game-day job looks. Its LaunchAgent must fire at exactly these.
+SLOTS = (datetime.time(11, 45), datetime.time(15, 15), datetime.time(18, 45))
+LEAD = datetime.timedelta(minutes=45)
+# How late a slot may still act. No longer than LEAD, so never past kickoff.
+GRACE = datetime.timedelta(minutes=45)
+
+_THURSDAY_NIGHT = datetime.time(17, 0)
+_ANY_DAY = datetime.date(2000, 1, 1)      # a time needs a date to subtract from
+
+# The team page shows the coming week by Tuesday 16:45 (checked on every
+# archived page), and its bare weekdays mean nothing without their week.
+_PAGE_TURNS = datetime.time(16, 0)
+
+_WEEK = re.compile(r"^YEAR\s*\n\s*(\d{4})\s*\n\s*WEEK\s*\n\s*(\d{1,2})\s*$",
+                   re.M)
+_KICKOFF = re.compile(
+    r"^\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]* (\d{1,2}):(\d\d) ?([ap])m "
+    r"E[SD]T\s*$", re.M | re.I)
+
+Kickoff = namedtuple("Kickoff", "weekday time")
+
+
+def page_week(text):
+    """(year, week) from a saved team page's header, or None: not that page."""
+    m = _WEEK.search(text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def kickoffs(text):
+    """Every rostered player's kickoff on a saved team page, in the order the
+    games are played (an NFL week runs Wednesday to Tuesday). One per player,
+    so a time can repeat."""
+    found = []
+    short = [name[:3].lower() for name in DAY_NAMES]
+    for day, hour, minute, half in _KICKOFF.findall(text):
+        found.append(Kickoff(
+            short.index(day.lower()),
+            datetime.time(int(hour) % 12 + (12 if half.lower() == "p" else 0),
+                          int(minute))))
+    return sorted(found, key=lambda k: ((k.weekday - WED) % 7, k.time))
+
+
+def is_this_week(saved_at, now):
+    """Was a page saved at `saved_at` already showing `now`'s NFL week?"""
+    tuesday = now.date() - datetime.timedelta(days=(now.weekday() - WED) % 7 + 1)
+    return datetime.datetime.combine(tuesday, _PAGE_TURNS) <= saved_at <= now
+
+
+def extra_digest(games, weekday):
+    """(slot, first kickoff) when that weekday needs its own digest, or None."""
+    if weekday not in (WED, THU, FRI, SAT):
+        return None
+    times = [k.time for k in games if k.weekday == weekday
+             and not (weekday == THU and k.time >= _THURSDAY_NIGHT)]
+    if not times:
+        return None
+    latest = (datetime.datetime.combine(_ANY_DAY, min(times)) - LEAD).time()
+    if weekday in DIGESTS and DIGESTS[weekday] <= latest:
+        return None
+    slots = [s for s in SLOTS if s <= latest]
+    return (slots[-1], min(times)) if slots else None
+
+
+def is_due(games, now):
+    """Should the job that woke at `now` send the extra digest? True at one
+    slot a day at most: only that slot, and only within GRACE of it."""
+    extra = extra_digest(games, now.weekday())
+    if extra is None:
+        return False
+    slot = datetime.datetime.combine(now.date(), extra[0])
+    return slot <= now < slot + GRACE
+
+
+def next_digest(games, now):
+    """When the next digest goes out, regular or extra. `games` is this
+    week's, so it counts only up to the coming Tuesday."""
+    for ahead in range(8):
+        day = now.date() + datetime.timedelta(days=ahead)
+        times = [DIGESTS[day.weekday()]] if day.weekday() in DIGESTS else []
+        if ahead <= (1 - now.weekday()) % 7:
+            extra = extra_digest(games, day.weekday())
+            times += [extra[0]] if extra else []
+        for time in sorted(times):
+            at = datetime.datetime.combine(day, time)
+            if at > now:
+                return at
+    raise AssertionError("a week always holds a digest")
+
+
+def signed_out_alert(games, now):
+    """(title, body) of the alert that says CBS has signed us out."""
+    at = next_digest(games, now)
+    ahead = (at.date() - now.date()).days
+    day = {0: "today", 1: "tomorrow"}.get(ahead, DAY_NAMES[at.weekday()])
+    when = "%s at %s" % (day, at.strftime("%-I:%M %p"))
+    return ("CBS is signed out", "\n".join([
+        "CBS has signed us out. Until you sign in again, the fantasy alerts "
+        "can't read your team, so they come without lineup advice.",
+        "",
+        "The next alert is %s." % when,
+        "",
+        "To sign in, on the Mac mini's own screen: paste the line below into "
+        "Terminal, log in to CBS in the window that opens, then press Return "
+        "in Terminal.",
+        "",
+        "cd ~/Projects/fantasy-football && "
+        "./.venv/bin/python ops/cbs_login.py"]))

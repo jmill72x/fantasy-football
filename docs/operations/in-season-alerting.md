@@ -8,15 +8,49 @@ first time, and what each failure mode means and how to fix it.
 
 | Job | Fires | Carries |
 |---|---|---|
-| `com.sffl.alert.tuesday` | Tuesday 16:45 local | **The claim run.** Drop/add opens Tuesday in this league and CBS processes waivers ~2am Wednesday, so this is the only digest whose claim advice can still be acted on. Carries the bye look-ahead and the trade targets. It projects the COMING week: `run_alert.sh`'s week on a Tuesday is the week just played, so `sffl alert` adds one for a Tuesday run (since 2026-10-20; before that, Tuesday scored the week already played). |
-| `com.sffl.alert.friday` | Friday 16:45 local | Practice participation (DNP / limited / full), which only exists after Wednesday-to-Friday practices - so Tuesday cannot carry it. Also carries waiver targets (added 2026-10-02), each tagged with its own CBS clear date - after Wednesday's run players clear on different days. |
+| `com.sffl.alert.tuesday` | Tuesday 16:45 local | **The claim run.** Drop/add opens Tuesday in this league and most free agents clear that night (CBS processes claims overnight, Tuesday to Saturday). Carries the bye look-ahead and, until the league's trade deadline (`trade_deadline` in the league profile, 2026-12-10), the trade targets. It projects the COMING week: `run_alert.sh`'s week on a Tuesday is the week just played, so `sffl alert` adds one for a Tuesday run (since 2026-10-20; before that, Tuesday scored the week already played). |
+| `com.sffl.alert.friday` | Friday 16:45 local | Practice participation (DNP / limited / full), which only exists after Wednesday-to-Friday practices - so Tuesday cannot carry it. Also carries waiver targets (added 2026-10-02), each tagged with its own CBS clear date, as Tuesday's are. |
 | `com.sffl.alert.sunday` | Sunday 11:45 local | Official inactives, 75 minutes before the 1pm kickoff window. Teams announce inactives 90 minutes before kickoff (11:30 for 1pm games), so the run moved from 11:30 to 11:45 on 2026-10-20 to give them time to land (Jeff: "Yes, change the sun run to 11:45."). |
 
 **Why Tuesday was added (2026-09-16).** The planning content used to ride on the
-Friday run, where it was incoherent: the bye look-ahead told Jeff "a claim has to
-be in by Tuesday night" in a message that fired on FRIDAY, after that deadline had
-passed. Friday keeps the hole warning ("you will be a man short") because that
-stays useful once the window shuts; the shopping list moved to Tuesday.
+Friday run, after the week's first and biggest claims had been processed. Friday keeps
+the hole warning ("you will be a man short"); the shopping list moved to Tuesday.
+
+## The login check, and digests on holidays and Saturdays
+
+Built 2026-12-23 (board 16e1b6e7), after CBS signed us out and two digests went out with
+no advice. **Neither runs until its LaunchAgent is installed**; check with
+`launchctl list | grep com.sffl`.
+
+| Command | When it should fire | What it does |
+|---|---|---|
+| `ops/run_gameday.sh login` | every day at 09:00 | `sffl login-check`: opens the CBS team page once. Signed in: one line in the log, no alert. Signed out: one alert with the next digest's time and the login command, again each morning until it's fixed |
+| `ops/run_gameday.sh digest` | Wednesday to Saturday at 11:45, 15:15 and 18:45 | `sffl kickoffs --due`: reads the last saved team page, offline. On most days nothing is due. When it is, runs `ops/run_alert.sh sunday` headed by today's name |
+
+`login-check` exits 0 when signed in, **3** when signed out and **4** when CBS gave no
+usable answer (CBS or the network is down, or the page isn't the team page). A 4 sends
+nothing and never says "signed out"; its reason is in the `.err`. It never writes to CBS or
+signs in, and prints no address that could hold a token.
+
+**Where the kickoffs come from.** The repo has no NFL schedule. CBS's team page prints each
+rostered player's kickoff, so `./.venv/bin/python -I ops/run_module.py sffl.cli kickoffs`
+lists this week's for Jeff's players and says whether today needs an extra digest
+(`--now 2026-12-25T11:45` asks about another moment). A game with none of his players in it
+isn't seen. It takes the newer of the alert's own page and the login check's, and refuses
+one from before Tuesday 16:00, when the page still showed last week.
+
+**When one is due** (`src/sffl/gameday.py`): Wednesday to Saturday, when his first kickoff
+that day isn't at least 45 minutes after a regular digest of the same day. It goes out at the last of the
+three times that leaves 45 minutes, so 11:45 for a 13:00 game and 15:15 for a 16:30 one,
+just after the inactives. On the 2026 pages collected so far that is Thanksgiving, Black
+Friday, Saturday of week 15, Christmas Friday and Saturday of week 16, and no other day.
+Left out on purpose: Thursday night (every week's game, which Tuesday covers) and Sunday
+morning games in Europe. The regular digests still go out, Friday's 16:45 one included.
+Friday's extra digest skips ESPN's news, because ESPN allows one call per 12 hours and the
+16:45 run needs it.
+
+The three times are in `SLOTS` and in the LaunchAgent: change both together. The logs are
+`logs/cbs-login.*` and `logs/gameday.*`.
 
 All three are `launchd` **LaunchAgent**s (`ops/com.sffl.alert.<kind>.plist`), each
 running `ops/run_alert.sh <tuesday|friday|sunday>`.
@@ -165,6 +199,8 @@ for the three digests and for a failed collection:
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
 | Failed collection | `collect-failed` | `info` | The digest already went out and Jeff has nothing to do at once |
+| Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
+| CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
 
 Two cases change the `--kind`, and so the lock screen's title, but not the severity:
 `digest-failed` when the roster or the RB-WR-TE projections couldn't be read, and
@@ -204,9 +240,11 @@ tail logs/alert-tuesday.err
 tail logs/alert-friday.err
 tail logs/alert-sunday.err
 ```
-Since 2026-12-23 every failed run says why in one `ERROR:` line there: `ERROR: friday
-alert: CBS signed us out, ...` names the problem, and `ERROR: the alert failed (exit 1)`
-follows any failed alert (alone, it means the delivery failed: read the `.log`).
+Since 2026-12-23 a run that failed but finished says why in one `ERROR:` line there:
+`ERROR: friday alert: CBS signed us out, ...` names the problem, a failed delivery included,
+and `ERROR: the alert failed (exit 1)` follows any failed alert. That second line alone
+means the alert crashed or was killed: read what is above it and the `.log`. A job stopped
+by a signal leaves only its `finished, killed by SIG...` line.
 The logs are append-only and keep every run since August. Since 2026-11-11 each run
 starts and ends with a dated line in both files (`=== run_alert friday (live) started
 2026-11-13 16:45:02 EST ===`, then `... finished, exit 0 <date> ===`, or `... finished,
@@ -242,7 +280,9 @@ months. Fix:
 ./.venv/bin/python ops/cbs_login.py
 ```
 Log in when the browser window opens, then press Return as prompted. No further action
-needed; the next scheduled run reuses the refreshed session.
+needed; the next scheduled run reuses the refreshed session. The daily login check (above)
+is there to say so before a digest does. A session that ends after the roster page was read
+gets the same fix: the digest and the `.err` line both name the sign-out.
 
 **A navigation timeout is a different failure.** The message reads `timed out navigating
 to <url> after 90000ms x 2 attempt(s)`: CBS was slow, unreachable, or stuck on an
@@ -518,7 +558,7 @@ download. you don't need my permission each time for that."
 **If it fails,** the digest has already gone out (when the digest failed too, as with a
 signed-out CBS session, the `.err` line says so). The log shows `COLLECT FAILED <where>
 <unit>: <reason>`, the `.err` log says `ERROR: weekly data collection failed`, a short
-"SFFL data collection FAILED" note goes to ntfy and #john-madden, and the job exits
+"SFFL data collection FAILED" note goes to Jeff the way the digests do, and the job exits
 non-zero. A push that failed goes out with the next run's push.
 
 **`COLLECT FAILED commit -: MANIFEST.sha256 ... holds changes this run didn't make`**

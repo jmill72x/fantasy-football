@@ -155,20 +155,21 @@ STALE_PROJECTIONS_HOURS = 36
 # three copies of one digest on different days - each can say something the
 # others cannot, and each lands when its advice is still actionable:
 #
-#   TUESDAY  drop/add opens in this league on Tuesday and CBS processes
-#            waivers ~2am Wednesday. This is the ONLY run whose claim advice
-#            can still be acted on. It carries the waiver/bye/trade planning
-#            that Friday used to carry incoherently - the bye look-ahead told
-#            Jeff "a claim has to be in by Tuesday night" in a message that
-#            fired on FRIDAY, after that deadline had passed.
+#   TUESDAY  drop/add opens in this league on Tuesday, and almost every free
+#            agent clears in that night's run, the first of the week (CBS
+#            processes claims Tuesday to Saturday nights). It carries
+#            the waiver/bye/trade planning.
 #   FRIDAY   practice participation (DNP / limited / full) only exists after
 #            Wednesday-to-Friday practices, so Tuesday cannot carry it. This
 #            is a start/sit message, not a claim message.
 #   SUNDAY   official inactives, 75 minutes out (11:45, just after they're
-#            announced at 11:30 for the 1pm games). The last word.
+#            announced at 11:30 for the 1pm games). The last word. Its digest
+#            also goes out on a holiday or Saturday game day, under that day's
+#            name (`game_day`, see sffl.gameday).
 _KINDS = {
     "tuesday": ("Tuesday waiver window",
-                "Drop/add is open - claims process ~2am Wednesday."),
+                "Drop/add is open. CBS processes claims overnight, Tuesday "
+                "to Saturday."),
     "friday": ("Friday practice report",
                "Who practiced, and what it means for Sunday."),
     "sunday": ("Sunday inactives",
@@ -582,14 +583,12 @@ def _bench_block(roster_board, lineup_result):
     return out
 
 
-def _avail_tag(avail, kind):
+def _avail_tag(avail):
     """Short note on how/when a waiver target can actually be had.
 
     "W (10/3)" -> "waivers, clears 10/3"; "FA" -> "free agent - add now".
-    Omitted on Tuesday, whose header already states the one deadline that
-    matters that day.
     """
-    if kind == "tuesday" or not avail:
+    if not avail:
         return ""
     a = avail.strip()
     if a.upper() == "FA":
@@ -611,7 +610,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             stale_intel_dropped=0, injury_source_notes=None,
             official_week=None, official_week_played=False,
             official_week_earlier=False, roster_unreadable=False,
-            starters_set=None):
+            starters_set=None, signed_out=False, game_day=None):
     """The full digest text for one run.
 
     `kind` is "friday" or "sunday". `sidelined` is a list of (name, status)
@@ -674,6 +673,13 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
     than none), but the heading and the fix say the page could not be read
     reliably, not that the login failed.
 
+    `signed_out` narrows `projections_capture_error`: CBS ended the session
+    after the roster page, so for once the login IS the fix.
+
+    `game_day` is a weekday's name when this is that day's extra digest, for a
+    holiday or Saturday game (kind "sunday", see sffl.gameday). It changes the
+    heading only.
+
     `starters_set` is (players starting on the CBS team page, the league's
     `starters`), e.g. (7, 8). A short lineup heads the digest as a
     `!! 1 STARTING SLOT OPEN ON CBS` warning: nobody in a slot means it
@@ -721,13 +727,10 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
 
     `next_bye` is [(name, pos)] going on bye NEXT week, and
     `next_week_holes` the lineup slots that would have NO rostered
-    replacement once they are gone. The split matters because CBS processes
-    waivers Wednesday ~2am, so a claim must be in by Tuesday night: the
-    warning that fires ON the bye week cannot be acted on, and this one can.
-    TUESDAY carries the full look-ahead, because Tuesday is when a claim can
-    still be filed against that night's processing. FRIDAY and SUNDAY carry
-    ONLY the holes - by then the claim deadline has passed and the useful
-    thing left to say is "you will be a man short", not a list to shop from.
+    replacement once they are gone. The warning that fires ON the bye week
+    comes late; this one leaves time for a claim. TUESDAY carries the full
+    look-ahead, because it is the planning message. FRIDAY and SUNDAY carry
+    ONLY the holes: "you will be a man short", not a list to shop from.
 
     `trade_targets` is [(candidate, owner, gain)] for the TUESDAY digest only
     - it is the planning message, and Sunday is 75 minutes from kickoff
@@ -742,6 +745,9 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             "a message whose heading contradicts its schedule."
             % (kind, sorted(_KINDS)))
     title, subtitle = _KINDS[kind]
+    if game_day:
+        title = "%s inactives" % game_day
+        subtitle = "What changed since the last report. Kickoff is close."
 
     lines = [title, subtitle, ""]
 
@@ -770,6 +776,11 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                      % projections_capture_error)
         lines.append("")
         lines.extend(_open_slot_lines(starters_set))
+        if signed_out:
+            lines.append("CBS signed us out after your roster was read, so no "
+                         "lineup can be scored.")
+            lines.append("Fix: ./.venv/bin/python ops/cbs_login.py")
+            return "\n".join(lines)
         lines.append("Your ROSTER was read successfully, but none of the "
                      "four position-group projection pages could be "
                      "captured or parsed this run, so no lineup can be "
@@ -966,25 +977,21 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
 
     # A HOLE outranks everything else here: it is the only thing in the
     # digest that cannot be fixed after kickoff. Shown on BOTH days.
-    # THE CLAIM BLOCK, above everything else on Tuesday: the waiver window
-    # is open now and shuts at ~2am, which is the only deadline in this
-    # digest that expires before the next one is sent.
+    # THE CLAIM BLOCK, above the byes, trades and lineup: a claim's deadline
+    # can pass before the next digest is sent.
     if waiver_error:
         lines.append("WAIVER TARGETS unavailable: %s" % waiver_error)
         lines.append("")
     elif waiver_targets:
-        if kind == "tuesday":
-            lines.append("WAIVER TARGETS - claims process ~2am Wednesday:")
-        else:
-            # After Wednesday's run each player carries his OWN clear date
-            # (CBS shows "W (10/3)"), so the per-row tag below is the truth
-            # and a single deadline in the header would be wrong.
-            lines.append("WAIVER TARGETS (each shows when he clears):")
+        # Each player carries his OWN clear date (CBS shows "W (10/3)"), on a
+        # Tuesday too, so the per-row tag below is the truth and a single
+        # deadline in the header would be wrong.
+        lines.append("WAIVER TARGETS (each shows when he clears):")
         for t in waiver_targets:
             name, pos, gain, drop = t[0], t[1], t[2], t[3]
             avail = t[5] if len(t) > 5 else ""
             lines.append("  +%-5.2f ADD  %-20s %-5s%s"
-                         % (gain, name, pos, _avail_tag(avail, kind)))
+                         % (gain, name, pos, _avail_tag(avail)))
             lines.append("         DROP %s" % (drop or "(open roster spot)"))
         lines.append("  +N is what he adds to YOUR optimal lineup, not his")
         lines.append("  raw projection. DROP is the cheapest release today.")
@@ -1000,8 +1007,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                         ", ".join(next_week_holes)))
         lines.append("   Byes leave that slot with nobody rostered to play "
                      "it.")
-        lines.append("   Waivers process Wednesday ~2am, so a claim has to be")
-        lines.append("   in by Tuesday night.")
+        lines.append("   CBS processes claims overnight, Tuesday to Saturday.")
         lines.append("")
     if next_bye and kind == "tuesday":
         lines.append("NEXT WEEK (%s) ON BYE:"

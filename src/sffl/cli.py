@@ -125,7 +125,7 @@ def _ros_url(group):
 # THE WEEK A RUN PROJECTS. `--week` is the NFL week the run falls in, as
 # `ops/run_alert.sh` computes it: a week runs Wednesday to Tuesday, so on a
 # Tuesday it is the week JUST PLAYED. But the Tuesday run is the claim run -
-# drop/add opens Tuesday and CBS processes waivers ~2am Wednesday - so its
+# drop/add opens Tuesday, and the first claims run that night - so its
 # projections, best lineup and waiver ranking are for the COMING week. Before
 # 2026-10-20 Tuesday scored the week just played: its lineup, waiver gains
 # and trade games-left were a week stale. Friday and Sunday project the week
@@ -508,6 +508,13 @@ def _iso_date(text):
     import datetime
 
     return datetime.date.fromisoformat(text)
+
+
+def _iso_minute(text):
+    """argparse type: a YYYY-MM-DDTHH:MM moment, in this Mac's own time."""
+    import datetime
+
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M")
 
 
 def _load_prices_announcing(path, tqb_starters_path, season):
@@ -1927,6 +1934,9 @@ def _cmd_alert(args):
     # week the run falls in: the bye look-ahead's "next week" below is still
     # `args.week + 1`, the week the Tuesday-night claim deadline is for.
     week = _projection_week(args.kind, args.week)
+    # The weekday's name when this is a holiday or Saturday game day's extra
+    # digest (sffl.gameday): it changes the headings only.
+    game_day = getattr(args, "game_day", None)
 
     # CBS'S OWN DESIGNATIONS (`--cbs-designations`, built 2026-10-20, OFF
     # until the StatsDeck switch). With it on, every page is captured with its
@@ -1944,6 +1954,9 @@ def _cmd_alert(args):
 
     capture_error = None
     signed_out = False
+    # The same, but from a projections page: the session ended after the roster
+    # page was read, so the digest has a roster and not all of its scores.
+    signed_out_midway = False
     # True when `capture_error` is the roster page refusing to parse
     # (`cbs_roster.RosterUnreadable`), not a failed capture.
     roster_unreadable = False
@@ -2117,6 +2130,8 @@ def _cmd_alert(args):
                                     week=week, season=lg.season)
             except (CaptureError, ValueError) as exc:
                 group_failures.append((group, str(exc)))
+                if isinstance(exc, SessionExpired):
+                    signed_out_midway = True
                 continue
             if cbs_designations:
                 # CBS's label sets `status` where the page text carried none;
@@ -2382,10 +2397,9 @@ def _cmd_alert(args):
         # three FLEX, so raw projection overvalues depth you already have.
         # Each target carries the DROP that pays for it - the roster is
         # capped at 13, so an add with no named release cannot be submitted.
-        # Tuesday AND Friday (Jeff, 2026-10-02: "just like Tue"). Friday's
-        # targets mostly carry their own waiver-clear date (W (10/3)), so
-        # each one is tagged with its CBS availability token below rather
-        # than borrowing Tuesday's "claims process ~2am Wednesday" line.
+        # Tuesday AND Friday (Jeff, 2026-10-02: "just like Tue"). Each target
+        # is tagged with its CBS availability token (W (10/3)): claims run
+        # Tuesday to Saturday nights, and players clear on different ones.
         if args.kind in ("tuesday", "friday") and "RB-WR-TE" not in written_paths:
             # The page the classifier below is built from was refused or not
             # captured (PROJECTIONS DEGRADED says why). Ranking claims without
@@ -2460,11 +2474,12 @@ def _cmd_alert(args):
         # hand-built Namespace by a good deal of the test suite, and a new
         # required attribute would break every one of those callers for a
         # flag they have no opinion about.
-        # TUESDAY, not Friday. Drop/add opens Tuesday in this league and CBS
-        # processes waivers ~2am Wednesday, so Tuesday is the only run whose
-        # claim advice can still be acted on - and the trade block is part of
-        # the same planning message. Friday keeps the practice report.
-        if args.kind == "tuesday" and not getattr(args, "no_trade", False):
+        # TUESDAY, not Friday: drop/add opens Tuesday in this league, and the
+        # trade block is part of that planning message. Friday keeps the
+        # practice report. Nothing is captured or said once trades have closed
+        # (the 12-15 and 12-22 digests of 2026 still suggested some).
+        if (args.kind == "tuesday" and lg.trades_open(season_mod.today())
+                and not getattr(args, "no_trade", False)):
             try:
                 ros_rows = []
                 # Keyed "<group>-ROS", NOT "<group>": `capture` names the
@@ -2534,12 +2549,10 @@ def _cmd_alert(args):
                 trade_error = "%s: %s" % (type(exc).__name__, str(exc)[:160])
 
         # NEXT WEEK'S BYES, from the BYE column already on this week's pages -
-        # no extra capture. The warning that fires ON the bye week is too
-        # late to act on: CBS processes waivers Wednesday ~2am, so a claim
-        # must be in by Tuesday night. Friday of week N is four days of
-        # runway; Sunday of week N is the LAST automated touch before that
-        # deadline. Hence the look-ahead lives here rather than in a job of
-        # its own, and Sunday only repeats the part that is actionable.
+        # no extra capture. The warning that fires ON the bye week is late:
+        # this one leaves days to claim a replacement. Hence the look-ahead
+        # lives here rather than in a job of its own, and Sunday only repeats
+        # the part that is actionable.
         nxt = args.week + 1
         next_bye = sorted(
             (resolved[r].name, resolved[r].pos)
@@ -2704,6 +2717,7 @@ def _cmd_alert(args):
                    capture_error=capture_error,
                    roster_unreadable=roster_unreadable,
                    starters_set=starters_set,
+                   signed_out=signed_out_midway, game_day=game_day,
                    current_starters=current_starters,
                    unevaluated_starters=unevaluated_starters,
                    injury_error=injury_error,
@@ -2877,38 +2891,6 @@ def _cmd_alert(args):
 
     print(body)
 
-    # ONE PLAIN LINE ON STDERR saying what was wrong (2026-12-23). The digest
-    # above says it at length, but on stdout; on Sunday 12-20 the job's .err
-    # file held only "finished, exit 1". Delivery is not known yet: a failed
-    # one prints its own line below, and run_alert.sh adds an ERROR line of its
-    # own to every failed alert. A new reason for the exit code at the end of
-    # this function belongs here too.
-    problems = [words for bad, words in (
-        (season_mismatches, "a season value is from another season"),
-        (signed_out, "CBS signed us out, so the digest had no roster, lineup "
-                     "or start/sit advice. Fix: Jeff logs in again with "
-                     "./.venv/bin/python ops/cbs_login.py"),
-        (capture_error and not signed_out,
-         "the CBS pages could not be used: "
-         + " ".join((capture_error or "").split())[:200]),
-        (projections_capture_error, "no projections page could be used"),
-        (group_failures and not projections_capture_error,
-         "projections page not read: "
-         + ", ".join(group for group, _reason in group_failures)),
-        (week_mismatch, "the projections are for another week"),
-        (stale_projections, "the projections are out of date"),
-        (injury_fetch_failed,
-         "the injury file is missing, unreadable or old"),
-        (designation_failures, "CBS's injury labels could not be read"),
-        (cross_group_duplicates or residual_projection_duplicates,
-         "duplicate projection rows"),
-        (id_coverage_losses, "a projections page came back without CBS ids"),
-        (id_name_disagreements, "a roster row's CBS id and name disagree"),
-    ) if bad]
-    if problems:
-        print("ERROR: %s alert: %s" % (args.kind, "; ".join(problems)),
-              file=sys.stderr)
-
     # TAP-TO-CLAIM. Each waiver target gets a link - an ntfy button, a line
     # in the JarvisOS Feed and in Discord - that opens CBS with the add
     # ALREADY STAGED (`?default_add=<POS>:<id>`, `sffl claim`'s URL), so the
@@ -2922,7 +2904,8 @@ def _cmd_alert(args):
         name, pos, pid = t[0], t[1], t[4]
         if pid:
             actions.append(("ADD %s" % name, CLAIM_STAGE_URL % (pos, pid)))
-    title = "SFFL %s" % args.kind.title()
+    title = "SFFL %s" % ("%s game day" % game_day if game_day
+                         else args.kind.title())
 
     # Composed and printed above FIRST, so a run whose alert could not be
     # delivered still leaves it readable in the log. `deliver` owns the order
@@ -2942,6 +2925,41 @@ def _cmd_alert(args):
         title, body, actions=actions, dry_run=args.dry_run,
         severity=alert_severity(args.kind, starters_out,
                                 unchecked=starters_unchecked))
+
+    # ONE PLAIN LINE ON STDERR saying what was wrong (2026-12-23). The digest
+    # says it at length, but on stdout; on Sunday 12-20 the job's .err file
+    # held only "finished, exit 1". Printed AFTER the sends, so a log that
+    # cannot be written never costs Jeff the alert. A new reason for the exit
+    # code below belongs here too.
+    login_fix = ("Fix: Jeff logs in again with "
+                 "./.venv/bin/python ops/cbs_login.py")
+    problems = [words for bad, words in (
+        (season_mismatches, "a season value is from another season"),
+        (signed_out, "CBS signed us out, so the digest had no roster, lineup "
+                     "or start/sit advice. " + login_fix),
+        (signed_out_midway, "CBS signed us out after the roster page, so "
+                            "advice is missing. " + login_fix),
+        (capture_error and not signed_out,
+         "the CBS pages could not be used: "
+         + " ".join((capture_error or "").split())[:200]),
+        (projections_capture_error, "no projections page could be used"),
+        (group_failures and not projections_capture_error,
+         "projections page not read: "
+         + ", ".join(group for group, _reason in group_failures)),
+        (week_mismatch, "the projections are for another week"),
+        (stale_projections, "the projections are out of date"),
+        (injury_fetch_failed,
+         "the injury file is missing, unreadable or old"),
+        (designation_failures, "CBS's injury labels could not be read"),
+        (cross_group_duplicates or residual_projection_duplicates,
+         "duplicate projection rows"),
+        (id_coverage_losses, "a projections page came back without CBS ids"),
+        (id_name_disagreements, "a roster row's CBS id and name disagree"),
+        (delivery_problems, "delivery: " + ", ".join(delivery_problems)),
+    ) if bad]
+    if problems:
+        print("ERROR: %s alert: %s" % (args.kind, "; ".join(problems)),
+              file=sys.stderr)
 
     # A capture failure, an all-projections failure, a DEGRADED run (the
     # injury fetch produced nothing, or produced something that is not
@@ -3007,6 +3025,113 @@ def _injuries_out_problem(out, captures, allow_live_path):
                 return ("%s is the same file as the live %s; pass "
                         "--allow-live-path only at the switch" % (out, live))
     return None
+
+
+# `login-check`'s own copy of the team page, apart from the alert's, which
+# `sffl collect` archives by its age.
+LOGIN_CHECK_DIR = "login-check"
+
+
+def _saved_kickoffs(captures, now):
+    """(kickoffs, week, saved at) from the newest saved team page that shows
+    `now`'s NFL week, or None when there is none."""
+    import datetime
+
+    from sffl import gameday
+
+    pages = []
+    for folder in (captures, os.path.join(captures, LOGIN_CHECK_DIR)):
+        path = os.path.join(folder, "roster.txt")
+        if os.path.exists(path):
+            pages.append((datetime.datetime.fromtimestamp(
+                os.path.getmtime(path)), path))
+    for saved, path in sorted(pages, reverse=True):
+        if not gameday.is_this_week(saved, now):
+            continue
+        with open(path) as fh:
+            text = fh.read()
+        week, games = gameday.page_week(text), gameday.kickoffs(text)
+        if week and games:
+            return games, week[1], saved
+    return None
+
+
+def _cmd_login_check(args):
+    """`sffl login-check`: is CBS still signed in? (board 16e1b6e7)
+
+    One GET of the team page with the saved browser profile. It never writes
+    to CBS, never signs in, and prints no address, cookie or page text.
+
+    0: signed in, and nothing is sent. 3: CBS answered with its sign-in page;
+    Jeff gets one alert. 4: no usable answer (CBS or the network is down, or
+    the page is not the team page); that is never reported as a sign-out, and
+    nothing is sent, because there is nothing for him to do.
+    """
+    import datetime
+
+    from sffl import gameday
+    from sffl.capture import SessionExpired, capture
+    from sffl.notify import deliver
+
+    try:
+        written = capture({"roster": args.team_url},
+                          os.path.join(args.captures, LOGIN_CHECK_DIR),
+                          args.profile_dir)
+        with open(written[args.team_url]) as fh:
+            week = gameday.page_week(fh.read())
+        if week is None:
+            raise ValueError("the page CBS sent is not the team page")
+    except SessionExpired:
+        now = datetime.datetime.now()
+        saved = _saved_kickoffs(args.captures, now)
+        title, body = gameday.signed_out_alert(saved[0] if saved else [], now)
+        print("%s\n\n%s" % (title, body))
+        failed = deliver("cbs-signed-out", title, body, dry_run=args.dry_run)
+        print("ERROR: login check: CBS has signed us out%s"
+              % ("; delivery: " + ", ".join(failed) if failed else ""),
+              file=sys.stderr)
+        return 3
+    except Exception as exc:
+        # Broad on purpose: a browser or network error of any class means "no
+        # answer", never "signed out". Its first line only, less any query
+        # string, which is where a sign-in address would carry a token.
+        words = (str(exc).strip().splitlines() or [""])[0]
+        print("ERROR: login check: no usable answer from CBS (%s: %s)"
+              % (type(exc).__name__, re.sub(r"\?\S*", "", words)[:200]),
+              file=sys.stderr)
+        return 4
+    print("CBS is signed in (the team page shows week %d)." % week[1])
+    return 0
+
+
+def _cmd_kickoffs(args):
+    """`sffl kickoffs`: this week's kickoffs for the rostered players, and the
+    extra digest today needs, if any (the rule is in sffl.gameday). Offline."""
+    import datetime
+
+    from sffl import gameday
+
+    now = args.now or datetime.datetime.now()
+    saved = _saved_kickoffs(args.captures, now)
+    if saved is None:
+        print("ERROR: kickoffs: no team page of this week is saved in %s"
+              % args.captures, file=sys.stderr)
+        return 4
+    games, week, at = saved
+    print("Week %d kickoffs for your players (team page saved %s):"
+          % (week, at.strftime("%a %m-%d %H:%M")))
+    for game in sorted(set(games), key=games.index):
+        n = games.count(game)
+        print("  %s %s  %d player%s"
+              % (gameday.DAY_NAMES[game.weekday][:3],
+                 game.time.strftime("%H:%M"), n, "" if n == 1 else "s"))
+    extra = gameday.extra_digest(games, now.weekday())
+    if extra is None:
+        print("No extra digest today.")
+    else:
+        print("Extra digest today at %s, for the %s kickoff."
+              % tuple(t.strftime("%H:%M") for t in extra))
+    return 10 if args.due and gameday.is_due(games, now) else 0
 
 
 def _cmd_injuries_fetch(args):
@@ -3700,7 +3825,37 @@ def main(argv=None):
                           "the will-not-play check and join the injury "
                           "block. ops/run_alert.sh passes it since the "
                           "StatsDeck switch")
+    alr.add_argument("--game-day", default=None, metavar="WEEKDAY",
+                     choices=["Wednesday", "Thursday", "Friday", "Saturday"],
+                     help="head the digest as this day's own, for a holiday or "
+                          "Saturday game (with --kind sunday; "
+                          "ops/run_alert.sh passes it from SFFL_GAME_DAY)")
     alr.set_defaults(func=_cmd_alert)
+
+    chk = sub.add_parser(
+        "login-check",
+        help="is CBS still signed in? Reads the team page, never writes or "
+             "signs in. Exit 0: yes. 3: signed out, and Jeff is told once. "
+             "4: no usable answer from CBS or the network")
+    chk.add_argument("--team-url", default=DEFAULT_TEAM_URL)
+    chk.add_argument("--captures", default="data/captures")
+    chk.add_argument("--profile-dir", default="data/browser-profile")
+    chk.add_argument("--dry-run", action="store_true",
+                     help="check for real, but send nothing")
+    chk.set_defaults(func=_cmd_login_check)
+
+    kick = sub.add_parser(
+        "kickoffs",
+        help="when this week's games start for the rostered players, from the "
+             "last team page saved, and whether today needs an extra digest. "
+             "Offline")
+    kick.add_argument("--captures", default="data/captures")
+    kick.add_argument("--now", type=_iso_minute, default=None,
+                      help="pretend it is YYYY-MM-DDTHH:MM (default: now)")
+    kick.add_argument("--due", action="store_true",
+                      help="exit 10 when the extra digest goes out now, 0 when "
+                           "it does not, 4 when no page of this week is saved")
+    kick.set_defaults(func=_cmd_kickoffs)
 
     inj = sub.add_parser("injuries-fetch",
                          help="fetch the direct injury feed (nflverse, "
