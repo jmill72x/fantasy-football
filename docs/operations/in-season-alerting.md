@@ -1,7 +1,7 @@
 # In-season alerting: what it does, and what to do when it doesn't
 
-Three unattended jobs run `sffl alert` against the live CBS league site and push a digest
-to Jeff's phone over ntfy. This doc is the runbook: what runs when, how to set it up the
+Three unattended jobs run `sffl alert` against the live CBS league site and send Jeff a
+digest: to JarvisOS (its Feed, and a push to his devices), with ntfy as the backup. This doc is the runbook: what runs when, how to set it up the
 first time, and what each failure mode means and how to fix it.
 
 ## What runs when
@@ -141,6 +141,48 @@ files its unit, under the profile's season, so a unit collected that way may nee
 by hand once the values are fixed. If the alert jobs stay loaded through the off-season,
 every run from March 1 carries the banner until steps 2 and 13 are done (or Vision unloads
 the jobs).
+
+## How an alert reaches Jeff
+
+Since 2026-12-21 (board 3ca52078). `sffl.notify.deliver` is the one place the order lives,
+for the three digests and for a failed collection:
+
+1. **JarvisOS.** The Jarvis command `~/Projects/.worktrees/jarvis-release/bin/job-alert`
+   gets the whole digest, one `ADD <player>: <url>` line per claim link and a last line
+   `Sent <date, time>` (it takes the same words within ten minutes for one alert). The
+   lock screen shows a fixed title for the kind; the digest is in the Feed, a tap away.
+2. **ntfy, with its ADD buttons, unless the command exited 0 and its JSON line says
+   `"send_ntfy": false`.** A missing command, a crash, 120 seconds without an answer or an
+   exit 0 without that line all send it.
+3. **#john-madden** is the command's job: while Discord is on it posts there itself (and
+   exits 1, so ntfy goes too). `deliver` posts there only when the command's JSON line
+   doesn't say that it dealt with Discord: missing, crashed, timed out or refused. After a
+   timeout that can post twice.
+
+| Alert | `--kind` | `--severity` | Why |
+|---|---|---|---|
+| Sunday | `sunday` | `critical`, always | 75 minutes to kickoff and nothing follows it. A run that read nothing is critical too: it can't know the inactives are harmless |
+| Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
+| Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
+| Failed collection | `collect-failed` | `info` | The digest already went out and Jeff has nothing to do at once |
+
+Two cases change the `--kind`, and so the lock screen's title, but not the severity:
+`digest-failed` when the roster or the RB-WR-TE projections couldn't be read, and
+`lineup-fix` on Friday or Sunday when CBS has a starter who won't play or an open slot. A
+`job-alert` too old to know them shows "New alert".
+
+**For now a critical alert goes both ways** (Jeff, 2026-12-21: "do both in the short term but
+let's plan to sunset after a couple weeks of it working"). The command does that by exiting
+1 for `critical`; when Jarvis ends it there, nothing changes in this repo.
+
+**Is JarvisOS reliable enough to end that?** `[JarvisOS reached no device]` in
+`logs/alert-<kind>.log` marks each run whose push didn't reach Jeff's phone and ntfy covered
+(it doesn't make the run fail). It's never printed while Discord is on, when no push is
+tried: `grep -n 'reached no device\|^=== run_alert' logs/alert-*.log`. A command that
+broke is `[JOB ALERT FAILED]` instead.
+
+A rehearsal (`--dry-run`) runs the command with its own `--dry-run`: it checks the digest
+and sends nothing.
 
 ## "I got no alert"
 
@@ -377,8 +419,9 @@ full rationale for keeping them distinct.
 
 ## "The ADD button opened a plain player list"
 
-Each waiver target in the Tuesday and Friday digests carries an ntfy ADD button that opens
-CBS with the add already staged (`?default_add=<POS>:<id>`). Two things to know on the
+Each waiver target in the Tuesday and Friday digests carries an ADD link that opens CBS
+with the add already staged (`?default_add=<POS>:<id>`): a line at the end of the digest in
+the JarvisOS Feed, a button when it came by ntfy. Two things to know on the
 phone:
 
 - **If it lands on a plain player list, tap the button again.** You were probably not
@@ -430,11 +473,16 @@ see the unlock message, the entry is fine and creating a new one would only over
 working topic. Any other failure is reported with `security`'s own message and its exit
 code, unclassified, rather than being filed under "missing entry".
 
-**Discord is a separate delivery, after the ntfy push.** Each alert also goes to
-the #john-madden feed through the Jarvis poster, `~/Projects/jarvis/bin/discord-post`,
-and neither channel's failure skips the other. A Discord failure is its own line in
-`logs/alert-<kind>.log`, `[DISCORD DELIVERY FAILED] <reason>` - usually
-`discord-post exited N`. The poster's own reason goes to `logs/alert-<kind>.err`:
+**`[JOB ALERT FAILED] <reason>`** means the JarvisOS command is missing, crashed, timed
+out, refused the call, or lost its Discord post. The ntfy still went (and the Discord post,
+except for "its Discord post failed"), but the run exits 1 so it gets fixed. The command's
+own words are in `logs/alert-<kind>.err`, and its answer is the `[job-alert] {...}` line in
+the `.log`: `why` says what happened. `"send_ntfy": true` alone is not a failure.
+
+**The Discord fallback** goes through the Jarvis poster,
+`~/Projects/.worktrees/jarvis-release/bin/discord-post`, and neither channel's failure
+skips the other. A failure is its own line in `logs/alert-<kind>.log`,
+`[DISCORD DELIVERY FAILED] <reason>` - usually `discord-post exited N`. The poster's own reason goes to `logs/alert-<kind>.err`:
 `[discord] not posted: <reason>` for a refusal or a configuration problem (exit 2, e.g.
 no webhook in the Keychain), or
 `[discord] post to #john-madden failed on message N of M: <status>` when Discord or the

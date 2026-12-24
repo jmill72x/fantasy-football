@@ -1,10 +1,17 @@
+import http.client
+import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
 from sffl import notify
+
+# Read at import, before tests/conftest.py points every test away from them.
+REAL_DISCORD_POSTER = notify.DISCORD_POSTER
+REAL_JOB_ALERT = notify.JOB_ALERT
 
 
 def test_dry_run_sends_nothing_and_reports_it():
@@ -236,10 +243,10 @@ def test_discord_poster_is_the_pinned_release_copy():
     # never the jarvis main checkout, where an uncommitted edit would run
     # inside the jobs (Jeff, 2026-12-02).
     home = os.path.expanduser("~")
-    assert notify.DISCORD_POSTER == os.path.join(
+    assert REAL_DISCORD_POSTER == os.path.join(
         home, "Projects", ".worktrees", "jarvis-release", "bin",
         "discord-post")
-    assert "/Projects/jarvis/" not in notify.DISCORD_POSTER
+    assert "/Projects/jarvis/" not in REAL_DISCORD_POSTER
     # The default is what `send_discord` uses when no `poster=` is passed.
     run = _FakeRunner()
     notify.send_discord("SFFL Tuesday", "body", dry_run=True, runner=run)
@@ -375,3 +382,289 @@ def test_send_discord_error_hides_body():
     assert missing.value.__suppress_context__
     for exc in (exited, missing):
         assert "SENTINEL-BODY-7Q4" not in str(exc.value)
+
+
+# ------------------------------------------------------- JarvisOS, then ntfy
+#
+# The stub is a real program, started the real way, because what matters here
+# is how a child process ends: its exit code, a crash, a hang, no such file.
+# Nothing in it can reach JarvisOS, ntfy or Discord.
+
+_ACTIONS = [("ADD Foo", _CLAIM_URL), ("Click", "https://evil.example.com/x")]
+_CLAIM_LINE = "ADD Foo: " + _CLAIM_URL
+
+
+def _told():
+    return _answer(send_ntfy=False, reached=True, devices=2,
+                   discord="off", feed="kept")
+
+
+def _answer(**found):
+    base = {"send_ntfy": True, "reached": False, "devices": 0,
+            "discord": "not tried", "feed": "not tried", "why": "stub"}
+    return json.dumps(dict(base, **found))
+
+
+class _Leg(object):
+    """Stands in for one of ntfy and Discord inside `deliver`."""
+
+    def __init__(self, raises=None):
+        self.calls, self.raises = [], raises
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self.raises:
+            raise self.raises
+        return True
+
+
+@pytest.fixture
+def legs(monkeypatch):
+    ntfy, discord = _Leg(), _Leg()
+    monkeypatch.setattr(notify, "topic_from_keychain", lambda: "stub-topic")
+    monkeypatch.setattr(notify, "send", ntfy)
+    monkeypatch.setattr(notify, "send_discord", discord)
+    return ntfy, discord
+
+
+@pytest.fixture
+def command(tmp_path, monkeypatch):
+    """command(code, line) installs a stub job-alert that keeps its argv and
+    stdin, prints `line` and exits `code`. `tail` replaces the exit."""
+    def install(code=0, line="", tail=None):
+        path = tmp_path / "job-alert"
+        path.write_text(
+            "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"{0}/argv\"\n"
+            "cat > \"{0}/stdin\"\ncat <<'LINE'\n{1}\nLINE\n{2}\n".format(
+                tmp_path, line, tail or "exit %d" % code))
+        path.chmod(0o755)
+        monkeypatch.setattr(notify, "JOB_ALERT", str(path))
+    install.dir = tmp_path
+    return install
+
+
+def _deliver(**kw):
+    return notify.deliver("tuesday", "SFFL Tuesday", "the digest • here",
+                          actions=_ACTIONS, **kw)
+
+
+def test_the_job_alert_command_is_the_pinned_release_copy():
+    assert REAL_JOB_ALERT == os.path.expanduser(
+        "~/Projects/.worktrees/jarvis-release/bin/job-alert")
+
+
+def test_no_test_can_reach_a_real_command_by_forgetting_a_stub(monkeypatch):
+    # Both Jarvis commands left unstubbed, on a live (not dry) delivery.
+    monkeypatch.setattr(notify, "topic_from_keychain", lambda: "stub-topic")
+    monkeypatch.setattr(notify, "send", _Leg())
+    assert notify.deliver("sunday", "t", "b") == [
+        "job-alert not found at /nonexistent/job-alert",
+        "discord: jarvis discord-post not found at /nonexistent/discord-post"]
+
+
+@pytest.mark.parametrize("code,found,printed", [
+    (1, dict(discord="off"), True),                  # the push reached nobody
+    (1, dict(discord="off", reached=True), False),   # critical: it landed
+    (1, dict(discord="posted"), False),              # Discord on: none tried
+    (1, dict(discord="failed"), False),
+    (0, dict(discord="off", reached=True, send_ntfy=False), False),
+])
+def test_a_push_that_reached_no_device_has_its_own_log_line(
+        legs, command, capsys, code, found, printed):
+    ntfy, _ = legs
+    command(code, _answer(**found))
+    problems = _deliver()
+    lines = capsys.readouterr().out.splitlines()
+    assert ("[JarvisOS reached no device]" in lines) is printed
+    if printed:
+        assert problems == []        # ntfy covered it; the run is not a failure
+        assert len(ntfy.calls) == 1
+
+
+def test_exit_0_sends_nothing_else(legs, command, capsys):
+    ntfy, discord = legs
+    command(0, _told())
+    assert _deliver() == []
+    assert ntfy.calls == [] and discord.calls == []
+    out = capsys.readouterr().out
+    assert '"devices": 2' in out        # its line is in the log
+    assert "no ntfy" in out
+
+
+def test_what_the_command_is_given(legs, command):
+    command(0, _told())
+    _deliver(severity="critical")
+    assert (command.dir / "argv").read_text().splitlines() == [
+        "--channel", "john-madden", "--kind", "tuesday",
+        "--title", "SFFL Tuesday", "--severity", "critical"]
+    body = (command.dir / "stdin").read_text(encoding="utf-8")
+    assert body.startswith("the digest • here\n\n")
+    # The claim link alone on its line; the off-league one is dropped.
+    assert _CLAIM_LINE in body.splitlines()
+    assert "evil.example.com" not in body
+    assert body.splitlines()[-1].startswith("Sent 20")
+
+
+def test_two_events_with_the_same_words_are_two_alerts(
+        legs, command, monkeypatch):
+    # The command pushes the same kind, title and body once in ten minutes.
+    command(0, _told())
+    bodies = []
+    for when in ("2026-12-20 11:45:20 EST", "2026-12-20 11:45:21 EST"):
+        monkeypatch.setattr(notify, "_run_stamp", lambda when=when: when)
+        _deliver()
+        bodies.append((command.dir / "stdin").read_text(encoding="utf-8"))
+    assert bodies[0] != bodies[1]
+
+
+@pytest.mark.parametrize("discord_word", ["posted", "off"])
+def test_exit_1_sends_ntfy_with_its_buttons_and_no_second_discord_post(
+        legs, command, discord_word):
+    # "posted" is every alert until the Discord switch; "off" is one no
+    # device took, or a critical one. Neither is a failure of this run.
+    ntfy, discord = legs
+    command(1, _answer(discord=discord_word))
+    assert _deliver() == []
+    (args, kwargs), = ntfy.calls
+    # The very ntfy that went out before: no links line, no time added.
+    assert args == ("stub-topic", "SFFL Tuesday", "the digest • here")
+    assert kwargs == {"dry_run": False, "actions": _ACTIONS}
+    assert discord.calls == []
+
+
+def test_a_discord_post_the_command_lost_is_a_problem_but_not_retried(
+        legs, command):
+    ntfy, discord = legs
+    command(1, _answer(discord="failed"))
+    assert _deliver() == ["its Discord post failed"]
+    assert len(ntfy.calls) == 1 and discord.calls == []
+
+
+_NOT_SURE = "job-alert exited 0 but did not say ntfy can stay home"
+
+
+@pytest.mark.parametrize("code,line,why", [
+    # Exit 0 is believed only with an answer that says send_ntfy is false.
+    (0, "", "job-alert exited 0 with no answer"),
+    (0, "ok", "job-alert exited 0 with no answer"),
+    (0, _answer(discord="off", reached=True), _NOT_SURE),
+    (0, _answer(send_ntfy=0), _NOT_SURE),           # false, not merely falsy
+    (0, _answer(send_ntfy=None), _NOT_SURE),
+    (0, '{"why": "no send_ntfy at all"}', _NOT_SURE),
+    # Nested so deep that json.loads raises RecursionError.
+    (0, "[" * 100000, "job-alert step failed"),
+    (1, "", "job-alert exited 1 with no answer"),   # Python died on start
+    (1, "Traceback, not JSON", "job-alert exited 1 with no answer"),
+    (1, "[1]", "job-alert exited 1 with no answer"),
+    (1, _answer(discord="unknown"), "job-alert exited 1"),
+    (2, "", "job-alert exited 2 with no answer"),   # a bad option
+    (2, _answer(), "job-alert exited 2"),           # an empty body
+    (3, _answer(), "job-alert exited 3"),           # a dry run nobody asked for
+    (127, "", "job-alert exited 127 with no answer"),
+])
+def test_any_other_ending_sends_ntfy_and_discord_and_is_a_problem(
+        legs, command, code, line, why):
+    ntfy, discord = legs
+    command(code, line)
+    assert _deliver() == [why]
+    assert len(ntfy.calls) == 1
+    (args, kwargs), = discord.calls
+    assert args == ("SFFL Tuesday", "the digest • here")
+    assert kwargs["actions"] == _ACTIONS
+
+
+def test_a_command_killed_by_a_signal_sends_ntfy_and_discord(legs, command):
+    ntfy, discord = legs
+    command(tail="kill -KILL $$")
+    assert _deliver() == ["job-alert exited -9 with no answer"]
+    assert len(ntfy.calls) == 1 and len(discord.calls) == 1
+
+
+def test_a_missing_command_sends_ntfy_and_discord(legs):
+    # The suite's own default path does not exist (tests/conftest.py).
+    ntfy, discord = legs
+    assert _deliver() == ["job-alert not found at /nonexistent/job-alert"]
+    assert len(ntfy.calls) == 1 and len(discord.calls) == 1
+
+
+def test_a_command_that_cannot_be_started_sends_ntfy_and_discord(
+        legs, command):
+    ntfy, discord = legs
+    command(0)
+    (command.dir / "job-alert").chmod(0o644)
+    assert _deliver() == ["job-alert could not run (PermissionError)"]
+    assert len(ntfy.calls) == 1 and len(discord.calls) == 1
+
+
+def test_a_command_that_hangs_is_stopped_and_sends_ntfy_and_discord(
+        legs, command, monkeypatch):
+    ntfy, discord = legs
+    # `exec`, so the sleep IS the command and dies with it. It has already
+    # printed a good answer, which a timeout must not believe.
+    command(line=_answer(send_ntfy=False, discord="off"), tail="exec sleep 60")
+    monkeypatch.setattr(notify.job_alert, "__defaults__", tuple(
+        1 if d == notify.JOB_ALERT_TIMEOUT_S else d
+        for d in notify.job_alert.__defaults__))
+    began = time.monotonic()
+    assert _deliver() == ["job-alert gave no answer in 1 s"]
+    assert time.monotonic() - began < 20
+    assert len(ntfy.calls) == 1 and len(discord.calls) == 1
+
+
+def test_the_command_gets_120_seconds():
+    seen = {}
+
+    def runner(argv, **kw):
+        seen.update(kw)
+        return subprocess.CompletedProcess(argv, 0, _told().encode("utf-8"))
+
+    assert notify.job_alert("friday", "t", "b", runner=runner).told is True
+    assert seen["timeout"] == 120
+
+
+@pytest.mark.parametrize("code,problems", [
+    (3, []), (0, ["job-alert exited 0"]), (2, ["job-alert exited 2"])])
+def test_a_dry_run_passes_the_flag_and_never_counts_as_told(
+        legs, command, code, problems):
+    ntfy, discord = legs
+    command(code, _answer())
+    assert _deliver(dry_run=True) == problems
+    assert (command.dir / "argv").read_text().splitlines()[-1] == "--dry-run"
+    assert ntfy.calls[0][1]["dry_run"] is True
+    assert [kw["dry_run"] for _, kw in discord.calls] == [True] * len(problems)
+
+
+def test_a_failed_ntfy_does_not_stop_the_discord_fallback(
+        legs, monkeypatch, capsys):
+    # `urlopen(...).read()` can raise http.client errors that are NOT
+    # OSErrors - a response cut short is `IncompleteRead`.
+    _, discord = legs
+    monkeypatch.setattr(notify, "send",
+                        _Leg(http.client.IncompleteRead(b"partial")))
+    problems = _deliver()
+    assert len(problems) == 2 and problems[1].startswith("ntfy: ")
+    assert "[DELIVERY FAILED] IncompleteRead" in capsys.readouterr().out
+    assert len(discord.calls) == 1
+
+
+def test_a_failed_discord_fallback_is_a_problem(legs, monkeypatch, capsys):
+    monkeypatch.setattr(notify, "send_discord",
+                        _Leg(RuntimeError("discord-post exited 2")))
+    assert _deliver()[-1] == "discord: discord-post exited 2"
+    assert "[DISCORD DELIVERY FAILED]" in capsys.readouterr().out
+
+
+def test_a_blank_body_never_reaches_the_command(legs, command):
+    command(0, _told())
+    for blank in ("", " \n\t"):
+        answer = notify.job_alert("sunday", "t", blank, actions=_ACTIONS)
+        assert answer == (False, False, "empty alert body")
+    assert not (command.dir / "argv").exists()
+
+
+def test_job_alert_errors_never_quote_the_body(legs):
+    # A lone surrogate cannot be encoded, and that error's own text would
+    # quote the string around it.
+    answer = notify.job_alert("sunday", "t", "SENTINEL-4C \ud800")
+    assert answer == (False, False,
+                      "job-alert could not run (UnicodeEncodeError)")

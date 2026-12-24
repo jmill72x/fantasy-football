@@ -399,7 +399,7 @@ and the scheduled runs collect from Tuesday 2026-10-20 on.
 
 **Each week, check it ran:** `ls ~/Archive/fantasy-football-data/<season>/cbs-weekly/`
 shows one `wkNN/` per week, and the data repo's `git log` shows the `chore: automated`
-commits. A failure also pushes a note to the phone and #john-madden.
+commits. A failure also sends Jeff a note, the way the digests go.
 
 **Turning the results pages into game logs** (since 2026-12-16). `poc/build_calibration.py`
 and the RB/FLEX test read the game-log CSV format of `data/weekly/2025/` (built from

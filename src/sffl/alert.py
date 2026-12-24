@@ -176,6 +176,52 @@ _KINDS = {
 }
 
 
+def alert_severity(kind, starters_out, unchecked=False):
+    """How urgently a digest goes out: "critical" only where minutes matter.
+
+    - Sunday is always critical, a failed capture and a quiet week included.
+      It lands 75 minutes before the 1pm kickoffs and nothing follows it, and
+      a run that could not read the inactives cannot know they are harmless.
+    - Friday is critical when a player who will not play is still in the CBS
+      starting lineup (`starters_out`): games may be hours away. And when
+      the run could not tell: `starters_out` is None (nothing was read), or
+      `unchecked` (it could not look at every starter). Not knowing is not
+      "nobody is out".
+    - Tuesday never is. The same player has days left, and the claim
+      deadline is that night, not that minute.
+
+    Everything else is a "warning", which still goes at once. For now a
+    critical alert reaches Jeff by JarvisOS and by ntfy (Jeff, 2026-12-21).
+    """
+    if kind == "sunday":
+        return "critical"
+    if kind == "friday" and (starters_out is None or starters_out
+                             or unchecked):
+        return "critical"
+    return "warning"
+
+
+def push_kind(kind, unread=False, starters_out=None, starters_set=None):
+    """The `--kind` that picks the fixed title on Jeff's lock screen.
+
+    Usually the digest's own. The title is all he sees before he opens it,
+    so two cases say more (titles in the jarvis repo, jarvis/job_alert.py):
+
+    - "digest-failed": CBS went `unread` (the roster, or the projections
+      most of the lineup and every waiver target rest on), so the advice he
+      opens it for is missing. Outranks the next one.
+    - "lineup-fix", on Friday and Sunday: CBS has a starter who will not play
+      or an open slot (`starters_set`, as in `_open_slot_lines`). Not on
+      Tuesday, when the lineup is normally unset and the waiver deadline is
+      the news. A better START/SIT is advice, not a fix.
+    """
+    if unread:
+        return "digest-failed"
+    if kind != "tuesday" and (starters_out or _open_slot_lines(starters_set)):
+        return "lineup-fix"
+    return kind
+
+
 def _open_slot_lines(starters_set):
     """The warning for a short starting lineup on the CBS team page.
 

@@ -9,7 +9,7 @@ the variable is set three times over, and each is pinned here:
 
 - the plists' EnvironmentVariables (ops/com.sffl.alert.*.plist);
 - an `export` in ops/run_alert.sh, run for real with every child stubbed;
-- sffl's own git and discord-post calls (`sffl.shims.child_env`), which
+- sffl's own git, job-alert and discord-post calls (`sffl.shims.child_env`), which
   hold even under a plist that was never reinstalled.
 """
 
@@ -110,6 +110,19 @@ def test_discord_post_runs_with_the_flag(dry_run):
     assert env is not None and env.get("xcrun_nocache") == "1"
     assert env.get("PATH") == os.environ.get("PATH")
     assert "xcrun_nocache" not in os.environ
+
+
+def test_job_alert_runs_with_the_flag():
+    calls = []
+
+    def runner(argv, **kw):
+        calls.append(kw)
+        return subprocess.CompletedProcess(argv, 0, b"")
+
+    notify.job_alert("friday", "SFFL Friday", "the digest", runner=runner)
+    (kw,) = calls
+    assert kw["env"].get("xcrun_nocache") == "1"
+    assert kw["env"].get("PATH") == os.environ.get("PATH")
 
 
 # --- ops/run_alert.sh, run for real ----------------------------------------

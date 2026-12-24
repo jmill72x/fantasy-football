@@ -315,11 +315,22 @@ def test_repo_off_main_is_refused_and_others_staged_work_stays_out(
     assert not (repo / "2026" / "cbs" / "weekly" / "wk07").exists()
 
 
-def test_failure_notifies_once_per_channel_and_exits_1(
-        tmp_path, captures, monkeypatch, capsys):
+@pytest.mark.parametrize("told,discord_done,channels", [
+    (True, True, []),                      # JarvisOS has it
+    (False, True, ["ntfy"]),               # it asked for the ntfy
+    (False, False, ["ntfy", "discord"]),   # it could not run
+])
+def test_a_failure_goes_to_jarvisos_first_and_exits_1(
+        tmp_path, captures, monkeypatch, capsys, told, discord_done, channels):
     d, since = captures
-    sent = []
+    jobs, sent = [], []
     import sffl.notify
+
+    def job_alert(kind, title, body, severity="warning", **kw):
+        jobs.append((kind, title, body, severity))
+        return sffl.notify.JobAlert(told, discord_done, None)
+
+    monkeypatch.setattr(sffl.notify, "job_alert", job_alert)
     monkeypatch.setattr(sffl.notify, "topic_from_keychain", lambda: "t")
     monkeypatch.setattr(sffl.notify, "send",
                         lambda topic, title, body, **kw: sent.append(
@@ -336,8 +347,10 @@ def test_failure_notifies_once_per_channel_and_exits_1(
                "--notify"])
     assert rc == 1
     assert "COLLECT FAILED archive" in capsys.readouterr().out
-    assert [s[0] for s in sent] == ["ntfy", "discord"]
-    assert "digest went out" in sent[0][2]
+    (kind, title, body, severity), = jobs
+    assert (kind, severity) == ("collect-failed", "info")
+    assert "digest went out" in body
+    assert sent == [(c, title, body) for c in channels]
 
 
 def test_parse_weeks_and_stats_url():

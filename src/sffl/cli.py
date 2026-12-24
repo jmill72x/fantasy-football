@@ -400,10 +400,12 @@ def _cmd_collect(args, capture_fn=None, runner=None):
 
 
 def _notify_collect_failure(bad, args):
-    """Push a short failure note on the alert's own channels. Never raises."""
-    import http.client
+    """Send Jeff a short failure note the way the digests go. Never raises.
 
-    from sffl.notify import send, send_discord, topic_from_keychain
+    `info`: the digest is already with him, nothing was overwritten, and the
+    rerun is not his to do, so it may wait for a quiet moment.
+    """
+    from sffl.notify import deliver
 
     title = "SFFL data collection FAILED"
     lines = ["The %s digest went out; copying this week's CBS pages did not "
@@ -412,16 +414,7 @@ def _notify_collect_failure(bad, args):
         lines.append("- %s %s: %s" % (s.where, s.unit, s.detail[:160]))
     lines.append("Nothing was overwritten. Rerunning the same collect "
                  "fills in only the missing copies.")
-    body = "\n".join(lines)
-    try:
-        send(topic_from_keychain(), title, body)
-    except (RuntimeError, ValueError, OSError,
-            http.client.HTTPException) as exc:
-        print("[COLLECT NOTIFY FAILED] ntfy: %s" % exc)
-    try:
-        send_discord(title, body)
-    except (RuntimeError, ValueError, OSError) as exc:
-        print("[COLLECT NOTIFY FAILED] discord: %s" % exc)
+    deliver("collect-failed", title, "\n".join(lines), severity="info")
 
 
 def _banner(title, body):
@@ -1886,12 +1879,12 @@ def _cmd_alert(args):
     real one with nobody on it.
     """
     import datetime
-    import http.client
     import os
 
     from sffl.alert import (POSITION_NOT_CAPTURED, PROJECTION_MISSING,
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
-                            BoardRow, STALE_PROJECTIONS_HOURS, compose)
+                            BoardRow, STALE_PROJECTIONS_HOURS,
+                            alert_severity, compose, push_kind)
     from sffl.calibrate import load_curves
     from sffl.capture import CaptureError, SessionExpired, capture
     from sffl.pool import score_season, score_season_calibrated
@@ -1914,7 +1907,7 @@ def _cmd_alert(args):
                                rows_to_reports, source_notes_from)
     from sffl.league import load_league
     from sffl.lineup import Candidate, best_lineup
-    from sffl.notify import send, send_discord, topic_from_keychain
+    from sffl.notify import deliver
     from sffl.pool import score_week
     from sffl import cbs_icons
     from sffl import season as season_mod
@@ -1993,6 +1986,9 @@ def _cmd_alert(args):
     # Current starters that were never scored. `None` for the same reason
     # `current_starters` is: until the projections parse, nobody knows.
     unevaluated_starters = None
+    # Names CBS has in the STARTING lineup who will not play. None until the
+    # projections (which carry the designations) are read: `alert_severity`.
+    starters_out = None
     reports = []
     sidelined = []
     result = None
@@ -2353,6 +2349,8 @@ def _cmd_alert(args):
         sidelined = sorted((resolved[r].name, resolved[r].status)
                            for r in roster_rows
                            if r in resolved and is_out(resolved[r].status))
+        starters_out = [resolved[r].name for r in starter_rows
+                        if r in resolved and is_out(resolved[r].status)]
         # CBS prints BYE in the opponent column and zeroes the stat line, so
         # a bye player is a genuine 0.00 rather than a missing row. The
         # optimizer will still START him when nothing better is rostered at
@@ -2912,14 +2910,13 @@ def _cmd_alert(args):
               file=sys.stderr)
 
     # TAP-TO-CLAIM. Each waiver target gets a link - an ntfy button, a line
-    # in the Discord post - that opens CBS with the add ALREADY STAGED
-    # (`?default_add=<POS>:<id>` - the same URL `sffl claim` drives), so the
+    # in the JarvisOS Feed and in Discord - that opens CBS with the add
+    # ALREADY STAGED (`?default_add=<POS>:<id>`, `sffl claim`'s URL), so the
     # claim can be made from the phone instead of from a terminal. Only
     # targets CBS gave us an id for: without one the link cannot stage
     # anything and would dump Jeff on a generic page, which is worse than no
-    # link. Built HERE, before either channel is tried, not inside ntfy's
-    # `try` after the topic is read: there, an ntfy Keychain failure would
-    # cost the Discord post its links too.
+    # link. Built HERE, before any channel is tried, so no channel's
+    # failure can cost another its links.
     actions = []
     for t in (waiver_targets or []):
         name, pos, pid = t[0], t[1], t[4]
@@ -2927,58 +2924,24 @@ def _cmd_alert(args):
             actions.append(("ADD %s" % name, CLAIM_STAGE_URL % (pos, pid)))
     title = "SFFL %s" % args.kind.title()
 
-    # ORDERING: the topic is fetched HERE, after the digest above is already
-    # composed and printed, not before capture/scoring even starts. This
-    # runs unattended under launchd, so a run that produced a correct alert
-    # but could not PUSH it is a different, more valuable failure to see in
-    # the log than one that produced nothing at all - the printed body above
-    # has standalone worth (it can be read straight out of the log) even
-    # when delivery fails, and fetching the topic first would throw that
-    # away for the sake of failing a few seconds earlier.
-    delivery_error = None
-    try:
-        topic = topic_from_keychain()
-        sent = send(topic, title, body, dry_run=args.dry_run, actions=actions)
-        print("\n[%s]" % ("sent" if sent else "dry run - nothing sent"))
-    except (RuntimeError, ValueError, OSError,
-            http.client.HTTPException) as exc:
-        # Caught here rather than left to propagate as a traceback: this
-        # runs unattended at 4:45pm on a Friday, and a raw Python traceback
-        # in a log file is not an actionable failure, it is a puzzle - and
-        # one escaping here would also skip the Discord post below.
-        # RuntimeError is the no-Keychain-entry case (its message already
-        # names the exact `security add-generic-password` fix - surfaced
-        # verbatim); ValueError is an empty topic/body reaching `send`;
-        # OSError is the base of `urllib.error.URLError`, a real network
-        # failure talking to ntfy.sh; `http.client.HTTPException` is
-        # ntfy.sh's response going wrong part-way - cut short
-        # (`IncompleteRead`) or a garbled status line (`BadStatusLine`) -
-        # which `urlopen(...).read()` can raise and which is NOT an OSError.
-        # All four mean the same thing to launchd's log: the alert was
-        # built correctly but not delivered.
-        print("\n[DELIVERY FAILED] %s" % exc)
-        delivery_error = exc
-
-    # DISCORD, the second channel: the same alert goes to #john-madden
-    # through the Jarvis toolkit's poster, which reads that feed's webhook
-    # URL from the Keychain itself. Its own `try`, AFTER ntfy's, so neither
-    # channel's failure can skip the other - and a Discord failure makes the
-    # exit code non-zero exactly as an ntfy one does, because to launchd's
-    # log it is the same thing: a correct alert that was not delivered.
-    # RuntimeError is the poster missing, or exiting non-zero after printing
-    # its own one-line reason to stderr (which names neither the URL nor the
-    # body); ValueError is a blank body or one that cannot be encoded;
-    # OSError is a poster that exists but cannot be started. Caught, like
-    # ntfy's, so the log shows a failure line rather than a traceback.
-    discord_error = None
-    try:
-        sent = send_discord(title, body, dry_run=args.dry_run,
-                            actions=actions)
-        print("\n[%s]" % ("discord sent" if sent
-                          else "discord dry run - nothing sent"))
-    except (RuntimeError, ValueError, OSError) as exc:
-        print("\n[DISCORD DELIVERY FAILED] %s" % exc)
-        discord_error = exc
+    # Composed and printed above FIRST, so a run whose alert could not be
+    # delivered still leaves it readable in the log. `deliver` owns the order
+    # of the channels (JarvisOS, then ntfy unless that worked) and catches
+    # and prints every failure, so none of them ends this run in a traceback.
+    # A starter with no projection, or one from a page whose designations could
+    # not be read, was never checked for Out: `alert_severity` counts that.
+    starters_unchecked = bool(unevaluated_starters) or any(
+        page != "roster" for page, _reason in designation_failures)
+    # The RB-WR-TE page alone is enough to call the digest failed: it scores
+    # five of the eight slots, and without it there is no waiver advice.
+    unread = bool(capture_error or projections_capture_error) or any(
+        group == "RB-WR-TE" for group, _reason in group_failures)
+    delivery_problems = deliver(
+        push_kind(args.kind, unread=unread, starters_out=starters_out,
+                  starters_set=starters_set),
+        title, body, actions=actions, dry_run=args.dry_run,
+        severity=alert_severity(args.kind, starters_out,
+                                unchecked=starters_unchecked))
 
     # A capture failure, an all-projections failure, a DEGRADED run (the
     # injury fetch produced nothing, or produced something that is not
@@ -2992,8 +2955,8 @@ def _cmd_alert(args):
     # projections failing a
     # week/freshness check - `week_mismatch`, `stale_projections`: a lineup
     # built on the wrong week's or days-old numbers is wrong in a way no
-    # other signal in this run reveals - or a delivery failure on either
-    # channel, ntfy or Discord, is each visible in a way launchd's log must
+    # other signal in this run reveals - or a delivery failure on any
+    # channel (`notify.deliver`), is each visible in a way launchd's log must
     # be able to see, so each makes the exit code non-zero - but they are
     # DIFFERENT failures (nothing produced, vs. an alert missing half its
     # content, vs. a correct alert that could not be pushed), and the
@@ -3004,7 +2967,7 @@ def _cmd_alert(args):
     # sffl.season) counts too: the run asked CBS for the wrong week or scored
     # with another season's profile, however clean the rest looks.
     return 1 if (capture_error or projections_capture_error
-                or injury_fetch_failed or delivery_error or discord_error
+                or injury_fetch_failed or delivery_problems
                 or group_failures or designation_failures
                 or cross_group_duplicates or id_coverage_losses
                 or residual_projection_duplicates or id_name_disagreements

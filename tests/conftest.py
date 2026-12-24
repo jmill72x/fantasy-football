@@ -5,6 +5,11 @@ forgets to stub a fetch (nflverse, Sleeper, ESPN, ntfy, Discord, CBS) fails
 loudly instead of quietly calling a real service. Local sockets (AF_UNIX) and
 child processes such as `git` are not affected.
 
+A child process is exactly how an alert leaves (`sffl.notify.job_alert`), and
+the socket guard cannot see it. So every test also runs with both real commands'
+paths (`job-alert`, and `discord-post`, its fallback) replaced by ones that do
+not exist: a test that forgets to stub them gets "not found", never a real alert.
+
 Every test also runs on a fixed "today" for `sffl.season` (the stale-season
 check): 21 October of the default league profile's own season. Without it the
 alert, week and trade tests would go red on 1 March of the next year, the day
@@ -49,6 +54,13 @@ def _no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
     monkeypatch.setattr(socket, "create_connection", create_connection)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_alert_commands(monkeypatch):
+    monkeypatch.setattr("sffl.notify.JOB_ALERT", "/nonexistent/job-alert")
+    monkeypatch.setattr("sffl.notify.DISCORD_POSTER",
+                        "/nonexistent/discord-post")
 
 
 @functools.lru_cache(maxsize=1)

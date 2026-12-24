@@ -43,6 +43,7 @@ import pytest
 from sffl import cli
 from sffl.capture import CaptureError
 from sffl.cli import ALERT_GROUPS, _merge_projection_groups
+from sffl.notify import JobAlert
 from sffl.schema import PlayerProjection
 
 PROJ = "tests/fixtures/cbs_weekly_rbwrte.txt"
@@ -297,8 +298,8 @@ class _Sent(object):
 @pytest.fixture
 def alert_env(tmp_path, monkeypatch):
     """Same stubbing discipline as test_cli_alert.py's fixture: only
-    `sffl.capture.capture` and `sffl.notify`'s three delivery functions are
-    stubbed - the Discord one too, so no run here starts the Jarvis poster.
+    `sffl.capture.capture` and `sffl.notify`'s four delivery functions are
+    stubbed - the two Jarvis commands too, so no run here starts one.
     `capture()` here is called once per page (never a combined dict) -
     exactly the shape `_cmd_alert` uses so a failure on one page cannot
     prevent the other three from being attempted."""
@@ -318,6 +319,8 @@ def alert_env(tmp_path, monkeypatch):
     monkeypatch.setattr("sffl.notify.topic_from_keychain",
                         lambda *a, **k: "stub-topic")
     monkeypatch.setattr("sffl.notify.send_discord", lambda *a, **k: False)
+    monkeypatch.setattr("sffl.notify.job_alert",
+                        lambda *a, **k: JobAlert(False, True, None))
 
     state = {
         "group_errors": {},

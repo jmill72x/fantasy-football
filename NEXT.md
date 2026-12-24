@@ -28,13 +28,39 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1543` passed
+- full_suite: `1602` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## ALERTS GO THROUGH JARVISOS 2026-12-21: built on `john/job-alert-1221` (board 3ca52078)
+
+Built off `ed37be1`. `sffl.notify.deliver` hands every alert to the Jarvis release's
+`bin/job-alert`, then sends today's ntfy unless that exited 0; how it works and the
+severity table are in `docs/operations/in-season-alerting.md`, "How an alert reaches Jeff".
+
+- **Landing order:** the Jarvis release that adds `bin/job-alert` first, then this. The
+  other way round nothing is lost: ntfy and Discord go as before, and the run exits 1 with
+  `[JOB ALERT FAILED] job-alert not found`.
+- **Exit code:** a broken command makes the run exit non-zero although ntfy covered for it.
+  The command asking for the ntfy (every alert until Jeff's Discord switch, and every
+  critical one for now) does not.
+- **Exit 1 is ambiguous**, so Discord goes by the command's JSON line: a Python program that
+  dies on start exits 1 too.
+- **Tests:** real stub programs for every exit code, a kill, a hang, a missing and an
+  unstartable command. `tests/conftest.py` points every test at a path that doesn't exist.
+- **Told means exit 0 plus `"send_ntfy": false`** in the answer (Ultron's review, L1). A
+  Friday that couldn't check every starter is critical, like Sunday (L3).
+- **Evidence for retiring ntfy:** count `[JarvisOS reached no device]` in the logs (L5).
+- **At a glance:** the lock screen shows a fixed title, not the digest's first lines. A
+  digest that couldn't read CBS and a lineup with an out starter or an open slot get their
+  own (`alert.push_kind`; the titles come with Jarvis's `vision/alert-titles-1221`, and
+  until that's released they show as "New alert").
+- **Not verified live:** no real alert has gone this way. Check the first run after
+  landing: a `[job-alert] {...}` line in `logs/alert-<kind>.log`.
 
 ## CBS browser is installed Google Chrome (2026-12-18)
 

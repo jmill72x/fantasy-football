@@ -1,4 +1,9 @@
-"""Push one alert to ntfy and to Discord. THE ONLY MODULE THAT POSTS ANYWHERE.
+"""Send one alert to Jeff. THE ONLY MODULE THAT POSTS ANYWHERE.
+
+`deliver` is the way in (since 2026-12-21): JarvisOS first, through the
+Jarvis toolkit's `job-alert`, and ntfy whenever that does not exit 0.
+Discord is the command's job now; `send_discord` stays for a command that
+is missing or cannot run.
 
 The topic is a secret - anyone holding it can push to Jeff's phone - so it
 lives in the login Keychain and never in this public repo. `dry_run` is the
@@ -29,10 +34,14 @@ tests inject `runner` rather than lean on `dry_run`, because a Discord dry
 run still runs the poster.
 """
 
+import collections
+import http.client
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 from sffl.shims import child_env
@@ -215,13 +224,14 @@ def send(topic, title, body, dry_run=False, actions=None):
 # jobs run this, and `~/Projects/jarvis` is a dev checkout, so an uncommitted
 # edit there would run inside them as Jeff. The release worktree moves only
 # when Jarvis cuts a release (Jeff, 2026-12-02). Tests and callers override
-# it per call with `poster=`.
+# it per call with `poster=`. Read when a call is made, so the test suite can
+# point every test away from the real one (tests/conftest.py).
 DISCORD_POSTER = os.path.expanduser(
     "~/Projects/.worktrees/jarvis-release/bin/discord-post")
 
 
 def send_discord(title, body, dry_run=False, actions=None,
-                 runner=subprocess.run, poster=DISCORD_POSTER):
+                 runner=subprocess.run, poster=None):
     """Post `body` to #john-madden. Returns True if it was actually posted.
 
     A dry run still RUNS the poster, with `--dry-run`, rather than skipping
@@ -256,13 +266,12 @@ def send_discord(title, body, dry_run=False, actions=None,
             "empty alert body - refusing to post to Discord. A post with no "
             "body looks like the job ran correctly, which is worse than no "
             "post at all")
+    if poster is None:
+        poster = DISCORD_POSTER
     argv = [poster, "--agent", "john-madden", "--title", title]
     if dry_run:
         argv.append("--dry-run")
-    text = body
-    links = _allowed_actions(actions)
-    if links:
-        text += "\n\n" + "\n".join("%s: %s" % link for link in links)
+    text = _with_links(body, actions)
     # Flushed first: the poster writes straight to this process's stdout,
     # which under launchd is a log file Python buffers - unflushed, the
     # poster's line would land in the log ahead of the digest it reports on.
@@ -278,3 +287,194 @@ def send_discord(title, body, dry_run=False, actions=None,
     if proc.returncode != 0:
         raise RuntimeError("discord-post exited %d" % proc.returncode)
     return not dry_run
+
+
+# JARVISOS IS THE FIRST CHANNEL (Jeff, 2026-12-21, board 3ca52078). The Jarvis
+# toolkit's `job-alert --channel john-madden --kind K [--title T]
+# [--severity S] [--dry-run]`, body on stdin, puts the whole alert in the Feed
+# and pushes a FIXED title, picked by --kind, to Jeff's devices. Its exit code
+# answers one question: does ntfy still have to go? Only 0 means no
+# (docs/job-alerts.md in the jarvis repo), and here only together with its
+# answer, one JSON line of fixed words, never the alert's own text. Until Jeff switches Discord off it posts
+# to #john-madden itself and exits 1, which is why `deliver` does not.
+#
+# The pinned release copy, and read when a call is made, both for
+# DISCORD_POSTER's reasons above.
+JOB_ALERT = os.path.expanduser(
+    "~/Projects/.worktrees/jarvis-release/bin/job-alert")
+JOB_ALERT_TIMEOUT_S = 120
+
+# `told`: JarvisOS has it all and a device took the push - send nothing more.
+# `discord_done`: the command dealt with #john-madden, so posting there again
+# would only double it. `problem`: why the command, or its Discord post,
+# failed, or None. "Send your ntfy" on its own is an answer, not a problem.
+JobAlert = collections.namedtuple("JobAlert", "told discord_done problem")
+
+# The JSON line's `discord` values that mean the command got as far as the
+# Discord step and settled it. "failed" is one: `discord-post` is the same code,
+# so a second try here would fail the same way or post half of it twice.
+_DISCORD_SETTLED = ("posted", "off", "failed")
+
+
+def _job_answer(stdout):
+    """The command's JSON line as a dict, or {} when it printed none."""
+    try:
+        found = json.loads(stdout.decode("utf-8").strip().splitlines()[-1])
+    except (AttributeError, IndexError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _with_links(body, actions):
+    """`body`, then a `<label>: <url>` line per allowed action.
+
+    Neither the Feed nor Discord has buttons; both turn a bare URL on its
+    own line into a tappable link.
+    """
+    links = _allowed_actions(actions)
+    if not links:
+        return body
+    return body + "\n\n" + "\n".join("%s: %s" % link for link in links)
+
+
+def _run_stamp():
+    """This moment, to the second, e.g. "2026-12-20 11:45:20 EST"."""
+    return time.strftime("%Y-%m-%d %H:%M:%S %Z").strip()
+
+
+def job_alert(kind, title, body, severity="warning", actions=None,
+              dry_run=False, runner=subprocess.run, command=None,
+              timeout=JOB_ALERT_TIMEOUT_S):
+    """Hand one alert to JarvisOS. Returns a `JobAlert`. Starting the command
+    never raises; `deliver` covers whatever else could.
+
+    `told` NEEDS BOTH: exit 0 AND an answer whose `send_ntfy` is exactly
+    false. An exit 0 without that is a command that is not what we think it
+    is, and believing it would lose the alert on every channel. A missing
+    command, a crash, a timeout, a refusal (2) or a dry run (3) all mean
+    "send ntfy".
+
+    THE BODY ENDS WITH THE TIME IT WAS SENT. The command takes the same kind,
+    title and body within ten minutes for one alert and pushes it once, so two
+    real events that happen to read the same need something that differs.
+
+    `discord_done` IS READ FROM THE JSON LINE, NOT THE EXIT CODE. A Python
+    program that dies on start also exits 1, which is the code for "posted to
+    Discord, now send your ntfy"; only the line tells the two apart. No line,
+    and the caller posts to Discord itself. After a timeout that can double a
+    post, which is the safe way to be wrong.
+
+    `problem` never holds the title or the body: it lands in the log, like
+    every error in this module.
+    """
+    if not body or not body.strip():
+        # Refused here for the reason `send_discord` gives: with claim links
+        # and a time appended, a blank digest would no longer look empty.
+        return JobAlert(False, False, "empty alert body")
+    argv = [JOB_ALERT if command is None else command,
+            "--channel", "john-madden", "--kind", kind,
+            "--title", title, "--severity", severity]
+    if dry_run:
+        argv.append("--dry-run")
+    try:
+        text = "%s\n\nSent %s" % (_with_links(body, actions), _run_stamp())
+        # The digest printed so far goes to the log before the command's own
+        # stderr lines do. Only stdout is captured, to read the JSON line.
+        sys.stdout.flush()
+        proc = runner(argv, input=text.encode("utf-8"),
+                      stdout=subprocess.PIPE, env=child_env(),
+                      timeout=timeout)
+    except FileNotFoundError:
+        return JobAlert(False, False, "job-alert not found at %s" % argv[0])
+    except subprocess.TimeoutExpired:
+        return JobAlert(False, False, "job-alert gave no answer in %d s"
+                        % timeout)
+    except Exception as exc:  # the ntfy must go, whatever this was
+        # The class alone: an encoding error's own text quotes the body.
+        return JobAlert(False, False, "job-alert could not run (%s)"
+                        % type(exc).__name__)
+    found = _job_answer(proc.stdout)
+    if found:
+        print("[job-alert] %s" % json.dumps(found, sort_keys=True))
+    code = proc.returncode
+    if dry_run:
+        # 3 is a passed rehearsal; anything else says the real one would fail.
+        return JobAlert(False, code == 3,
+                        None if code == 3 else "job-alert exited %d" % code)
+    if code == 0 and found.get("send_ntfy") is False:
+        return JobAlert(True, True, None)
+    discord = found.get("discord")
+    if code == 1 and discord == "off" and found.get("reached") is not True:
+        # A push was due and no device took it. Its own line in the log, so
+        # the runs that ntfy saved can be counted before ntfy is retired.
+        # Not printed while Discord is on: no push is even tried then.
+        print("\n[JarvisOS reached no device]")
+    if code == 1 and discord in _DISCORD_SETTLED:
+        return JobAlert(False, True, "its Discord post failed"
+                        if discord == "failed" else None)
+    return JobAlert(False, False, "job-alert exited %d%s" % (
+        code, " with no answer" if not found
+        else " but did not say ntfy can stay home" if code == 0 else ""))
+
+
+def deliver(kind, title, body, severity="warning", actions=None,
+            dry_run=False):
+    """Send one alert to Jeff: JarvisOS first, ntfy unless that worked.
+
+    Returns the list of delivery problems, empty when there were none, and
+    prints a line for each step. THE ONE PLACE THE ORDER LIVES, for the
+    digests and for a failed collection alike:
+
+    1. `job_alert`. Told: done, and neither ntfy nor Discord is touched.
+    2. Otherwise ntfy, with its tap buttons, exactly as before JarvisOS.
+    3. And #john-madden, only when the command did not deal with it.
+
+    Each step's failure is caught and none skips the next. A problem makes
+    the caller exit non-zero even when another channel got through, as a
+    Discord failure always has: a broken command that ntfy keeps covering for
+    would otherwise never show. The command merely asking for the ntfy (the
+    everyday answer while Discord is on, and for every critical alert until
+    Jeff ends that) is not a problem.
+    """
+    problems = []
+    try:
+        job = job_alert(kind, title, body, severity=severity, actions=actions,
+                        dry_run=dry_run)
+    except Exception:
+        # Anything `job_alert` did not foresee, such as an answer nested so
+        # deep that reading it raises RecursionError.
+        job = JobAlert(False, False, "job-alert step failed")
+    if job.problem:
+        print("\n[JOB ALERT FAILED] %s" % job.problem)
+        problems.append(job.problem)
+    if job.told:
+        print("\n[JarvisOS has it and a device took the push - no ntfy]")
+        return problems
+
+    # The topic is read only here, after the digest is composed and printed:
+    # a correct alert that could not be pushed is still readable in the log.
+    #
+    # Caught rather than left as a traceback, which in a launchd log is a
+    # puzzle and would also skip the Discord post. RuntimeError is the
+    # Keychain (its message names the fix); ValueError a bad topic or body;
+    # OSError covers `urllib.error.URLError`; HTTPException is ntfy.sh's
+    # answer cut short or garbled, which is NOT an OSError.
+    try:
+        sent = send(topic_from_keychain(), title, body, dry_run=dry_run,
+                    actions=actions)
+        print("\n[%s]" % ("sent" if sent else "dry run - nothing sent"))
+    except (RuntimeError, ValueError, OSError,
+            http.client.HTTPException) as exc:
+        print("\n[DELIVERY FAILED] %s" % exc)
+        problems.append("ntfy: %s" % exc)
+
+    if job.discord_done:
+        return problems
+    try:
+        sent = send_discord(title, body, dry_run=dry_run, actions=actions)
+        print("\n[%s]" % ("discord sent" if sent
+                          else "discord dry run - nothing sent"))
+    except (RuntimeError, ValueError, OSError) as exc:
+        print("\n[DISCORD DELIVERY FAILED] %s" % exc)
+        problems.append("discord: %s" % exc)
+    return problems

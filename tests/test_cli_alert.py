@@ -7,9 +7,11 @@ tests at all: the whole suite passed with the function deleted. All three
 Criticals from the final review lived in or were reachable through it.
 
 WHAT IS STUBBED, AND ONLY WHAT IS STUBBED. `sffl.capture.capture` (it
-launches a real browser and logs into CBS) and `sffl.notify`'s three
-delivery functions (one reads the login Keychain, one POSTs to ntfy.sh, one
-runs the Jarvis poster that posts to Discord). NOTHING ELSE.
+launches a real browser and logs into CBS) and `sffl.notify`'s four
+delivery functions (one runs the Jarvis command that reaches JarvisOS, one
+reads the login Keychain, one POSTs to ntfy.sh, one runs the Jarvis poster
+that posts to Discord). `notify.deliver`, which decides between them, runs
+for real. NOTHING ELSE.
 Every parser, the scorer, the optimizer and the composer run for real,
 against the committed fixtures copied into tmp_path - so these are genuine
 integration tests of everything between the two boundaries, and no test here
@@ -65,6 +67,7 @@ import pytest
 from sffl import cli
 from sffl.capture import CaptureError
 from sffl.capture import SessionExpired
+from sffl.notify import JobAlert
 
 ROSTER_FIXTURE = "tests/fixtures/cbs_team_page.txt"
 PROJECTIONS_FIXTURE = "tests/fixtures/cbs_weekly_tab_rbwrte.txt"
@@ -105,6 +108,22 @@ class _DiscordSent(object):
         return False
 
 
+class _JobSent(object):
+    """Records what `notify.job_alert` was asked to send. Answers `answer`:
+    by default a passed dry run, which is what every run here is."""
+
+    def __init__(self):
+        self.calls = []
+        self.answer = JobAlert(False, True, None)
+
+    def __call__(self, kind, title, body, severity="warning", actions=None,
+                 dry_run=False):
+        self.calls.append({"kind": kind, "title": title, "body": body,
+                           "severity": severity, "dry_run": dry_run,
+                           "actions": list(actions or [])})
+        return self.answer
+
+
 @pytest.fixture
 def alert_env(tmp_path, monkeypatch):
     """A stubbed run: real fixtures on disk, no browser, no push.
@@ -140,6 +159,8 @@ def alert_env(tmp_path, monkeypatch):
                         lambda *a, **k: "stub-topic")
     discord = _DiscordSent()
     monkeypatch.setattr("sffl.notify.send_discord", discord)
+    job = _JobSent()
+    monkeypatch.setattr("sffl.notify.job_alert", job)
 
     # "roster" and each of the four `sffl.cli.ALERT_GROUPS` names are the
     # only keys `_cmd_alert` ever calls `capture()` with - one at a time.
@@ -169,6 +190,12 @@ def alert_env(tmp_path, monkeypatch):
         tmp = tmp_path
         sent_calls = sent.calls
         discord_calls = discord.calls
+        job_calls = job.calls
+
+        def job_answers(self, told, discord_done, problem=None):
+            """What the JarvisOS command answers, instead of a passed dry
+            run: a live run's outcome, with nothing live about it."""
+            job.answer = JobAlert(told, discord_done, problem)
 
         def fail_capture(self, exc):
             """Every capture() call fails - nothing at all is verified."""
@@ -630,64 +657,214 @@ def test_a_delivery_failure_exits_non_zero_without_a_traceback(
     assert "BEST LINEUP" in out
 
 
-def test_cli_alert_still_tries_discord_when_ntfy_fails(
-        alert_env, capsys, monkeypatch):
-    # Two channels whose failures must stay independent. An ntfy Keychain
-    # failure must neither skip the Discord post nor strip its tap-to-claim
-    # links - those used to be built only after the ntfy topic was read.
-    def boom(*a, **k):
-        raise RuntimeError("no Keychain entry for account 'x'")
-
-    monkeypatch.setattr("sffl.notify.topic_from_keychain", boom)
-    code, out = alert_env.run(capsys, "--kind", "tuesday")
-    assert code == 1
-    assert "[DELIVERY FAILED]" in out
-    assert len(alert_env.discord_calls) == 1, (
-        "the ntfy failure skipped the Discord post")
-    title, body, dry_run, actions = alert_env.discord_calls[0]
-    assert title == "SFFL Tuesday"
-    assert "WAIVER TARGETS" in body
-    assert dry_run is True
-    assert actions, "the ntfy failure cost the Discord post its claim links"
-    for label, url in actions:
-        assert label.startswith("ADD ")
-        assert "default_add=" in url
-    assert "[discord dry run - nothing sent]" in out
-
-
-def test_a_discord_failure_exits_non_zero_without_skipping_ntfy(
-        alert_env, capsys, monkeypatch):
-    # The other direction. Discord goes second, so it cannot skip ntfy - but
-    # its failure is still a correct alert that was not delivered, which
-    # launchd's log must see in the exit code. Otherwise this run exits 0.
-    def boom(*a, **k):
-        raise RuntimeError("discord-post exited 2")
-
-    monkeypatch.setattr("sffl.notify.send_discord", boom)
+def test_an_alert_jarvisos_took_sends_no_ntfy_and_no_discord(
+        alert_env, capsys):
+    alert_env.job_answers(True, True)
     path = _injuries_file(alert_env.tmp)
     code, out = alert_env.run(capsys, "--injuries", str(path))
-    assert code == 1
-    assert "[DISCORD DELIVERY FAILED] discord-post exited 2" in out
+    assert code == 0
+    assert alert_env.sent_calls == []
+    assert alert_env.discord_calls == []
+    assert out.index("BEST LINEUP") < out.index("no ntfy]")
+
+
+def test_jarvisos_gets_the_digest_its_kind_and_the_claim_links(
+        alert_env, capsys):
+    alert_env.job_answers(True, True)
+    alert_env.run(capsys, "--kind", "tuesday")
+    (call,) = alert_env.job_calls
+    assert (call["kind"], call["title"]) == ("tuesday", "SFFL Tuesday")
+    assert "WAIVER TARGETS" in call["body"]
+    assert call["dry_run"] is True      # `run` always passes --dry-run
+    assert call["actions"]
+    for label, url in call["actions"]:
+        assert label.startswith("ADD ")
+        assert "default_add=" in url
+
+
+def test_when_jarvisos_wants_the_ntfy_it_goes_with_its_buttons(
+        alert_env, capsys):
+    # Exit 1 with Discord settled: every alert until the Discord switch, and
+    # every critical one for now. Ordinary, so the run still exits 0 on this
+    # account, and #john-madden is not posted to a second time.
+    alert_env.job_answers(False, True)
+    path = _injuries_file(alert_env.tmp)
+    code, _ = alert_env.run(capsys, "--injuries", str(path))
+    assert code == 0
     assert len(alert_env.sent_calls) == 1
-    assert "[dry run - nothing sent]" in out
-    assert "BEST LINEUP" in out
+    assert "BEST LINEUP" in alert_env.sent_calls[0][2]
+    assert alert_env.discord_calls == []
 
 
-def test_an_incomplete_ntfy_response_still_tries_discord(
-        alert_env, capsys, monkeypatch):
-    # `urlopen(...).read()` can raise http.client errors that are NOT
-    # OSErrors - a response cut short is `IncompleteRead`. One escaping as a
-    # traceback would also skip the Discord post that comes after ntfy.
-    def truncated(*a, **k):
-        raise http.client.IncompleteRead(b"partial")
-
-    monkeypatch.setattr("sffl.notify.send", truncated)
-    code, out = alert_env.run(capsys)
+def test_a_command_that_cannot_run_falls_back_to_ntfy_and_discord(
+        alert_env, capsys):
+    # What went out before JarvisOS goes out again, claim links included, and
+    # launchd's log sees that something needs fixing.
+    alert_env.job_answers(False, False, "job-alert not found at /x")
+    path = _injuries_file(alert_env.tmp, "injuries-tuesday.json")
+    code, out = alert_env.run(capsys, "--kind", "tuesday",
+                              "--injuries", str(path))
     assert code == 1
-    assert "[DELIVERY FAILED] IncompleteRead" in out
-    assert len(alert_env.discord_calls) == 1, (
-        "the ntfy failure skipped the Discord post")
-    assert "[discord dry run - nothing sent]" in out
+    assert "[JOB ALERT FAILED] job-alert not found at /x" in out
+    assert len(alert_env.sent_calls) == 1
+    (title, body, _dry, actions), = alert_env.discord_calls
+    assert title == "SFFL Tuesday"
+    assert "WAIVER TARGETS" in body
+    assert actions
+
+
+# --- how urgent each digest is ---------------------------------------------
+
+def _icons_rule_out(alert_env, monkeypatch, name):
+    """Make the scorer see `name` as Out, wherever his row is."""
+    from sffl import cbs_weekly
+    real = cbs_weekly.parse
+
+    def parse(*a, **k):
+        rows = real(*a, **k)
+        for p in rows:
+            if p.name == name:
+                p.status = "O"
+        return rows
+
+    monkeypatch.setattr("sffl.cbs_weekly.parse", parse)
+
+
+def _severity(alert_env, capsys, kind):
+    alert_env.run(capsys, "--kind", kind)
+    return alert_env.job_calls[-1]["severity"]
+
+
+def _score_every_starter(alert_env):
+    """The committed K and DST pages lack Jeff's two; add a row for each."""
+    for group, base, row in (("K", K_FIXTURE, _EVAN_MCPHERSON_K_ROW),
+                             ("DST", DST_FIXTURE, _PATRIOTS_DST_ROW)):
+        alert_env.set_projections(_fixture_plus_row(
+            alert_env.tmp, group + "_plus.txt", base, row), group=group)
+
+
+def test_an_ordinary_week_is_critical_on_sunday_only(alert_env, capsys):
+    _score_every_starter(alert_env)
+    assert [_severity(alert_env, capsys, k)
+            for k in ("tuesday", "friday", "sunday")] == [
+                "warning", "warning", "critical"]
+
+
+def test_a_starter_who_is_out_makes_friday_critical_not_tuesday(
+        alert_env, capsys, monkeypatch):
+    _score_every_starter(alert_env)
+    _icons_rule_out(alert_env, monkeypatch, "Cam Skattebo")
+    code, out = alert_env.run(capsys, "--kind", "friday")
+    assert "EXCLUDED from the lineup" in out
+    assert alert_env.job_calls[-1]["severity"] == "critical"
+    assert _severity(alert_env, capsys, "tuesday") == "warning"
+
+
+def test_a_benched_player_who_is_out_leaves_friday_a_warning(
+        alert_env, capsys, monkeypatch):
+    _score_every_starter(alert_env)
+    _icons_rule_out(alert_env, monkeypatch, "Rico Dowdle")
+    code, out = alert_env.run(capsys, "--kind", "friday")
+    assert "EXCLUDED from the lineup" in out
+    assert alert_env.job_calls[-1]["severity"] == "warning"
+
+
+def test_a_sunday_that_read_nothing_is_still_critical(alert_env, capsys):
+    # Kickoff is 75 minutes away and Jeff has to look at CBS himself.
+    alert_env.fail_capture(SessionExpired("session expired"))
+    assert _severity(alert_env, capsys, "sunday") == "critical"
+
+
+def test_a_friday_that_read_nothing_is_critical_too(alert_env, capsys):
+    # Nobody checked the starters, which is not the same as nobody being out.
+    alert_env.fail_capture(SessionExpired("session expired"))
+    assert _severity(alert_env, capsys, "friday") == "critical"
+    assert _severity(alert_env, capsys, "tuesday") == "warning"
+
+
+def test_a_friday_with_every_projections_page_down_is_critical(
+        alert_env, capsys):
+    for group in cli.ALERT_GROUPS:
+        alert_env.fail_group(group, SessionExpired("down"))
+    assert _severity(alert_env, capsys, "friday") == "critical"
+
+
+def test_a_friday_with_one_starter_unscored_is_critical(alert_env, capsys):
+    # The K page as committed has no row for his kicker, so nobody saw a
+    # designation for him either.
+    _score_every_starter(alert_env)
+    alert_env.set_projections(K_FIXTURE, group="K")
+    assert _severity(alert_env, capsys, "friday") == "critical"
+    assert _severity(alert_env, capsys, "tuesday") == "warning"
+
+
+def test_a_friday_whose_designations_could_not_be_read_is_critical(
+        alert_env, capsys):
+    # Every starter is scored, but the fixtures have no icon files, so none
+    # of the Out labels were seen.
+    _score_every_starter(alert_env)
+    code, out = alert_env.run(capsys, "--kind", "friday",
+                              "--cbs-designations")
+    assert "CBS DESIGNATIONS UNAVAILABLE" in out
+    assert "NOT EVALUATED" not in out
+    assert alert_env.job_calls[-1]["severity"] == "critical"
+
+
+# --- what the lock screen says ---------------------------------------------
+
+_ALL_KINDS = ("tuesday", "friday", "sunday")
+
+
+def _push_kinds(alert_env, capsys):
+    """The push kind each digest went out with, and its Feed title."""
+    for kind in _ALL_KINDS:
+        alert_env.run(capsys, "--kind", kind)
+    # The Feed entry keeps the digest's own name whatever the push says.
+    assert [c["title"] for c in alert_env.job_calls] == [
+        "SFFL Tuesday", "SFFL Friday", "SFFL Sunday"]
+    return [c["kind"] for c in alert_env.job_calls]
+
+
+def test_an_ordinary_digest_is_pushed_as_its_own_kind(alert_env, capsys):
+    # The fixture digest does advise a START/SIT change: that is not a fix.
+    assert _push_kinds(alert_env, capsys) == list(_ALL_KINDS)
+
+
+def test_a_digest_that_read_no_roster_is_pushed_as_failed(alert_env, capsys):
+    alert_env.fail_capture(SessionExpired("session expired"))
+    assert _push_kinds(alert_env, capsys) == ["digest-failed"] * 3
+
+
+def test_a_digest_with_no_projections_is_pushed_as_failed(alert_env, capsys):
+    for group in cli.ALERT_GROUPS:
+        alert_env.fail_group(group, SessionExpired("down"))
+    assert _push_kinds(alert_env, capsys) == ["digest-failed"] * 3
+
+
+def test_a_digest_without_the_rb_wr_te_page_is_pushed_as_failed(
+        alert_env, capsys):
+    # Even with an open slot: the worse news names the push.
+    _roster_without_bowers_starting(alert_env, "ACTIVE: 7", "short.txt")
+    alert_env.fail_group("RB-WR-TE", SessionExpired("down"))
+    assert _push_kinds(alert_env, capsys) == ["digest-failed"] * 3
+
+
+def test_a_digest_missing_one_page_is_not_a_failed_one(alert_env, capsys):
+    alert_env.fail_group("K", SessionExpired("down"))
+    assert _push_kinds(alert_env, capsys) == list(_ALL_KINDS)
+
+
+def test_a_starter_who_is_out_is_pushed_as_a_lineup_to_fix(
+        alert_env, capsys, monkeypatch):
+    _icons_rule_out(alert_env, monkeypatch, "Cam Skattebo")
+    assert _push_kinds(alert_env, capsys) == [
+        "tuesday", "lineup-fix", "lineup-fix"]
+
+
+def test_an_open_slot_is_pushed_as_a_lineup_to_fix(alert_env, capsys):
+    _roster_without_bowers_starting(alert_env, "ACTIVE: 7", "short.txt")
+    assert _push_kinds(alert_env, capsys) == [
+        "tuesday", "lineup-fix", "lineup-fix"]
 
 
 def test_nothing_in_this_module_can_reach_the_network(alert_env, capsys):
@@ -1335,7 +1512,7 @@ def test_a_2027_run_on_2026_values_opens_the_digest_with_the_banner(
     assert ("the week-1 date 2026-09-09 (ops/run_alert.sh, WEEK1) is the 2026 "
             "season's: the week number is wrong" in head)
     assert "BEST LINEUP" in body           # the digest still goes out
-    assert alert_env.discord_calls[0][1] == body
+    assert alert_env.job_calls[0]["body"] == body
     assert "** STALE SEASON VALUE **" in out   # and the log has the fixes
 
 
