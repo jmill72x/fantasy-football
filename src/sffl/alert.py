@@ -657,8 +657,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
     can be trusted, short-circuit the whole digest" states, and are
     DELIBERATELY NOT interchangeable, even though both suppress the same
     downstream content. `capture_error` means the ROSTER could not be read
-    - nothing at all is known, including who Jeff even rosters, so the fix
-    is CBS login. `projections_capture_error` means the roster WAS read
+    - nothing at all is known, including who Jeff even rosters; the fix is
+    the CBS login only when `signed_out`. `projections_capture_error` means the roster WAS read
     successfully but every one of the four projection pages failed, so no
     lineup could be SCORED - a completely different failure with a
     completely different fix (a projections-page problem, not a login
@@ -673,8 +673,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
     than none), but the heading and the fix say the page could not be read
     reliably, not that the login failed.
 
-    `signed_out` narrows `projections_capture_error`: CBS ended the session
-    after the roster page, so for once the login IS the fix.
+    `signed_out` narrows both: CBS answered with its sign-in page, so the
+    login IS the fix (after the roster page, for `projections_capture_error`).
 
     `game_day` is a weekday's name when this is that day's extra digest, for a
     holiday or Saturday game (kind "sunday", see sffl.gameday). It changes the
@@ -768,7 +768,12 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("No roster could be read, so no lineup is shown below - "
                      "an unverified capture parses to an EMPTY roster, and a "
                      "lineup built from that would be confidently wrong.")
-        lines.append("Fix: ./.venv/bin/python ops/cbs_login.py")
+        if signed_out:
+            lines.append("Fix: ./.venv/bin/python ops/cbs_login.py")
+        else:
+            lines.append("Check your lineup on CBS directly. CBS did not say "
+                         "you are signed out, so logging in again is "
+                         "unlikely to help.")
         return "\n".join(lines)
 
     if projections_capture_error:

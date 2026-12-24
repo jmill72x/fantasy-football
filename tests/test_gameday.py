@@ -7,6 +7,7 @@ Jeff. The shell script runs for real in a scratch tree with a stub python.
 
 import datetime
 import os
+import plistlib
 import re
 import shutil
 import stat
@@ -380,6 +381,48 @@ def test_an_unknown_mode_starts_nothing(tmp_path):
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 2
     assert "unknown mode 'both'" in r.stderr
+
+
+# --- the two LaunchAgents ---------------------------------------------------
+
+REPO = "/Users/jeff/Projects/fantasy-football"
+
+
+def _digest_fires():
+    # launchd counts Sunday as 0, Python counts Monday as 0.
+    return [{"Weekday": day + 1, "Hour": t.hour, "Minute": t.minute}
+            for day in (gameday.WED, gameday.THU, gameday.FRI, gameday.SAT)
+            for t in gameday.SLOTS]
+
+
+@pytest.mark.parametrize("name,mode,when", [
+    ("cbs-login", "login", {"Hour": 9, "Minute": 0}),
+    ("gameday", "digest", _digest_fires()),
+])
+def test_each_launchagent_is_exactly_this(name, mode, when):
+    # The whole file, so an added key (KeepAlive, a DRY_RUN) fails too. The
+    # digest's times come from SLOTS: a slot the job doesn't fire at is a
+    # digest that never goes out.
+    with open(os.path.join(OPS, "com.sffl.%s.plist" % name), "rb") as fh:
+        assert plistlib.load(fh) == {
+            "Label": "com.sffl.%s" % name,
+            "EnvironmentVariables": {"xcrun_nocache": "1"},
+            "ProgramArguments": [REPO + "/ops/run_gameday.sh", mode],
+            "StartCalendarInterval": when,
+            "WorkingDirectory": REPO,
+            "StandardOutPath": "%s/logs/%s.log" % (REPO, name),
+            "StandardErrorPath": "%s/logs/%s.err" % (REPO, name),
+            "RunAtLoad": False,
+        }
+
+
+@pytest.mark.parametrize("day,at", sorted(gameday.DIGESTS.items()))
+def test_the_regular_digest_times_match_their_launchagents(day, at):
+    kind = gameday.DAY_NAMES[day].lower()
+    with open(os.path.join(OPS, "com.sffl.alert.%s.plist" % kind), "rb") as fh:
+        when = plistlib.load(fh)["StartCalendarInterval"]
+    assert when == {"Weekday": (day + 1) % 7, "Hour": at.hour,
+                    "Minute": at.minute}
 
 
 def test_the_script_is_executable():

@@ -187,7 +187,7 @@ def source_notes(path):
     return source_notes_from(read(path))
 
 
-def source_notes_from(raw):
+def source_notes_from(raw, espn_later=None):
     """Digest lines from the direct fetcher's `meta`, each ready to print.
 
     `sffl injuries-fetch` records each source's outcome under `meta.sources`.
@@ -196,6 +196,9 @@ def source_notes_from(raw):
     week, and the Sleeper statuses' age is always said (with "!!" past a day),
     since a cached copy can be the previous good one. StatsDeck's files have no
     `meta`, so this returns [] for them.
+
+    `espn_later` is the time ("16:45") of the digest that will read ESPN when
+    this run left it out for that one; a run that did read it says nothing.
     """
     meta = raw.get("meta") if isinstance(raw, dict) else None
     sources = meta.get("sources") if isinstance(meta, dict) else None
@@ -208,6 +211,8 @@ def source_notes_from(raw):
             error = " ".join(error.split())[:300] if isinstance(error, str) else ""
             notes.append("!! %s unavailable this run: %s"
                          % (name, error or "unknown error"))
+    if espn_later and "espn" not in sources:
+        notes.append("ESPN not read; the %s digest has it." % espn_later)
     sleeper = sources.get("sleeper")
     if isinstance(sleeper, dict) and sleeper.get("ok"):
         age = sleeper.get("age_hours")

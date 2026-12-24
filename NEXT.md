@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1658` passed
+- full_suite: `1675` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -57,8 +57,7 @@ severity table are in `docs/operations/in-season-alerting.md`, "How an alert rea
 - **Evidence for retiring ntfy:** count `[JarvisOS reached no device]` in the logs (L5).
 - **At a glance:** the lock screen shows a fixed title, not the digest's first lines. A
   digest that couldn't read CBS and a lineup with an out starter or an open slot get their
-  own (`alert.push_kind`; the titles come with Jarvis's `vision/alert-titles-1221`, and
-  until that's released they show as "New alert").
+  own (`alert.push_kind`). The live Jarvis release has both titles (checked 12-23).
 - **Not verified live:** no real alert has gone this way. Check the first run after
   landing: a `[job-alert] {...}` line in `logs/alert-<kind>.log`.
 
@@ -98,8 +97,11 @@ Saturdays".
 - **New:** `sffl login-check` (0 in, 3 out and one alert, 4 no usable answer), `sffl
   kickoffs [--due]`, `src/sffl/gameday.py`, `ops/run_gameday.sh login|digest`, and
   `sffl alert --game-day <weekday>`.
-- **Not scheduled yet.** Two LaunchAgents are Vision's to make and Jeff's to approve. Name
-  them outside `com.sffl.alert.*`: tests read that pattern as digest kinds.
+- **Not scheduled yet.** The two LaunchAgents are written, in `ops/com.sffl.cbs-login.plist`
+  and `ops/com.sffl.gameday.plist`, and `tests/test_gameday.py` holds them to `SLOTS`.
+  Loading them is Vision's, with Jeff's OK, and only after this is in the main checkout,
+  which they run. Their names stay outside `com.sffl.alert.*`: tests read that pattern as
+  digest kinds.
 - **The schedule is CBS's team page**, not an NFL feed: the repo has none, and the page
   already carries every rostered player's kickoff. Replayed on all 26 archived pages: an
   extra digest on Thanksgiving, Black Friday and the Saturday of week 15, Christmas Friday
@@ -111,9 +113,14 @@ Saturdays".
   sign-out that starts after the roster page.
 - **Not verified live:** the check against CBS, and an extra digest. Christmas Friday is
   the first real one.
-- **Still open:** a browser error that isn't a timeout (the network down, a refused
-  connection) isn't a `CaptureError`, so it would end `sffl alert` in a traceback with no
-  digest. `login-check` handles it.
+- **Any browser error now sends the digest** (`capture._browser_errors`). One that wasn't a
+  timeout (the network down, another Chrome holding the profile) used to end `sffl alert` in
+  a traceback with no digest. It reads `CAPTURE FAILED` and names the login only when CBS
+  answered with its sign-in page. The collection note says the digest went out only after
+  an alert that exited 0. Not seen with a real browser error, only a stand-in.
+- **Still open:** only the day's first kickoff is covered (Christmas Friday's 16:30 game gets
+  no digest of its own); with the internet down no alert can leave the mini, and none is
+  sent again when it returns.
 
 ## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
 

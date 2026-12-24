@@ -344,13 +344,37 @@ def test_a_failure_goes_to_jarvisos_first_and_exits_1(
     rc = main(["collect", "--kind", "tuesday", "--week", "6",
                "--since", str(since), "--captures", str(d),
                "--archive", str(blocker), "--no-repo", "--no-pi",
-               "--notify"])
+               "--alert-rc", "0", "--notify"])
     assert rc == 1
     assert "COLLECT FAILED archive" in capsys.readouterr().out
     (kind, title, body, severity), = jobs
     assert (kind, severity) == ("collect-failed", "info")
-    assert "digest went out" in body
+    assert body.startswith("The digest went out; copying")
     assert sent == [(c, title, body) for c in channels]
+
+
+@pytest.mark.parametrize("extra,first", [
+    (["--alert-rc", "1"],
+     "The alert before this had a problem too (exit 1), so its digest may be "
+     "short or missing. Copying this week's CBS pages did not fully work:"),
+    ([], "Copying this week's CBS pages did not fully work:"),    # by hand
+])
+def test_the_note_never_claims_a_digest_that_may_not_have_gone_out(
+        tmp_path, captures, monkeypatch, capsys, extra, first):
+    d, since = captures
+    bodies = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda kind, title, body, **kw: bodies.append(body))
+    blocker = tmp_path / "archive"
+    blocker.write_text("not a folder")
+    assert main(["collect", "--kind", "friday", "--week", "6",
+                 "--since", str(since), "--captures", str(d),
+                 "--archive", str(blocker), "--no-repo", "--no-pi",
+                 "--notify"] + extra) == 1
+    assert bodies[0].splitlines()[0] == first
+    printed = capsys.readouterr().out
+    assert "went out" not in bodies[0] + printed
+    assert "already ran" not in printed
 
 
 def test_parse_weeks_and_stats_url():

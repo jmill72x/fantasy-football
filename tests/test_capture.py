@@ -51,6 +51,68 @@ def test_a_plausible_page_passes():
     assert capture.check_page_text("y" * 5000, "https://example.invalid/x") is None
 
 
+@pytest.mark.parametrize("text,url", [
+    ("sign in", "https://www.cbssports.com/login?token=SECRET"),
+    ("", "https://example.invalid/teams?token=SECRET"),
+    ("x" * 200, "https://example.invalid/teams?token=SECRET"),
+])
+def test_no_refusal_repeats_what_follows_the_question_mark(text, url):
+    with pytest.raises(capture.CaptureError) as exc:
+        capture.check_page_text(text, url)
+    assert str(exc.value).startswith(url.split("?")[0] + " returned")
+    assert "SECRET" not in str(exc.value)
+
+
+class _BrokenBrowser(object):
+    """Stands in for `sync_playwright()`: Playwright's own error, raised as
+    the browser launches or as it opens the page."""
+
+    def __init__(self, at, message):
+        self.at, self.message, self.chromium = at, message, self
+
+    def __call__(self):
+        return self
+
+    __enter__ = new_page = __call__
+
+    def __exit__(self, *exc):
+        return False
+
+    def close(self):
+        pass
+
+    def _fail(self, at):
+        from playwright.sync_api import Error
+        if at == self.at:
+            raise Error(self.message)
+        return self
+
+    def launch_persistent_context(self, profile_dir, **kw):
+        return self._fail("launch")
+
+    def goto(self, url, **kw):
+        return self._fail("goto")
+
+
+@pytest.mark.parametrize("at,message,shown", [
+    ("goto", "Page.goto: net::ERR_INTERNET_DISCONNECTED at "
+             "https://x.test/teams?token=SECRET\nCall log:\n  - navigating",
+     "(Page.goto: net::ERR_INTERNET_DISCONNECTED at https://x.test/teams)"),
+    ("launch", "BrowserType.launch_persistent_context: the profile is in use",
+     "(BrowserType.launch_persistent_context: the profile is in use)"),
+])
+def test_any_browser_error_is_a_capture_error_and_never_a_sign_out(
+        tmp_path, monkeypatch, at, message, shown):
+    monkeypatch.setattr("playwright.sync_api.sync_playwright",
+                        _BrokenBrowser(at, message))
+    with pytest.raises(capture.CaptureError) as exc:
+        capture.capture({"roster": "https://x.test/teams"},
+                        str(tmp_path / "out"), str(tmp_path))
+    assert not isinstance(exc.value, capture.SessionExpired)
+    assert str(exc.value).startswith("the browser could not read CBS.")
+    assert str(exc.value).endswith(shown)
+
+
 def test_session_expiry_is_a_capture_error_so_one_handler_catches_both():
     assert issubclass(capture.SessionExpired, capture.CaptureError)
 

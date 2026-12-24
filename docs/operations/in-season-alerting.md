@@ -19,7 +19,8 @@ the hole warning ("you will be a man short"); the shopping list moved to Tuesday
 ## The login check, and digests on holidays and Saturdays
 
 Built 2026-12-23 (board 16e1b6e7), after CBS signed us out and two digests went out with
-no advice. **Neither runs until its LaunchAgent is installed**; check with
+no advice. **Neither runs until its LaunchAgent is installed** (`ops/com.sffl.cbs-login.plist`
+and `ops/com.sffl.gameday.plist`; a human's decision, like the alerts' below); check with
 `launchctl list | grep com.sffl`.
 
 | Command | When it should fire | What it does |
@@ -47,9 +48,14 @@ Friday, Saturday of week 15, Christmas Friday and Saturday of week 16, and no ot
 Left out on purpose: Thursday night (every week's game, which Tuesday covers) and Sunday
 morning games in Europe. The regular digests still go out, Friday's 16:45 one included.
 Friday's extra digest skips ESPN's news, because ESPN allows one call per 12 hours and the
-16:45 run needs it.
+16:45 run needs it; it says so in one line.
 
-The three times are in `SLOTS` and in the LaunchAgent: change both together. The logs are
+**Only the day's first kickoff is covered.** A day gets one extra digest at most, so on
+Christmas Friday the 11:45 one precedes the 13:00 game, and nothing is sent between it and
+the 16:30 game. A late inactive there is his to check.
+
+The three times are in `SLOTS` and in the LaunchAgent: change both together (a test compares
+them). The logs are
 `logs/cbs-login.*` and `logs/gameday.*`.
 
 All three are `launchd` **LaunchAgent**s (`ops/com.sffl.alert.<kind>.plist`), each
@@ -198,7 +204,7 @@ for the three digests and for a failed collection:
 | Sunday | `sunday` | `critical`, always | 75 minutes to kickoff and nothing follows it. A run that read nothing is critical too: it can't know the inactives are harmless |
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
-| Failed collection | `collect-failed` | `info` | The digest already went out and Jeff has nothing to do at once |
+| Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
 | CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
 
@@ -224,8 +230,10 @@ and sends nothing.
 
 The digest **always sends**, even when capture or scoring fails outright - `sffl alert`
 composes a message describing exactly what went wrong and still tries to push it (see
-"CAPTURE FAILED" below). So an absent notification can only mean one thing: **the job
-itself never ran.**
+"CAPTURE FAILED" below). So an absent notification almost always means **the job itself
+never ran.** The exceptions: the internet was down when it ran (neither the push nor ntfy
+can leave the mini, and nothing sends it again later; the text is in the `.log`), or the
+alert crashed (its `.err` has the traceback).
 
 Check:
 ```
@@ -282,7 +290,13 @@ months. Fix:
 Log in when the browser window opens, then press Return as prompted. No further action
 needed; the next scheduled run reuses the refreshed session. The daily login check (above)
 is there to say so before a digest does. A session that ends after the roster page was read
-gets the same fix: the digest and the `.err` line both name the sign-out.
+gets the same fix: the digest and the `.err` line both name the sign-out. The digest gives
+the login command only when CBS answered with its sign-in page.
+
+**`the browser could not read CBS`** is any other browser error: the network is down, or
+another Chrome has `data/browser-profile` open. Playwright's own words follow in brackets
+(`net::ERR_INTERNET_DISCONNECTED`). Until 2026-12-23 this ended the run in a traceback with
+no digest.
 
 **A navigation timeout is a different failure.** The message reads `timed out navigating
 to <url> after 90000ms x 2 attempt(s)`: CBS was slow, unreachable, or stuck on an
@@ -558,7 +572,8 @@ download. you don't need my permission each time for that."
 **If it fails,** the digest has already gone out (when the digest failed too, as with a
 signed-out CBS session, the `.err` line says so). The log shows `COLLECT FAILED <where>
 <unit>: <reason>`, the `.err` log says `ERROR: weekly data collection failed`, a short
-"SFFL data collection FAILED" note goes to Jeff the way the digests do, and the job exits
+"SFFL data collection FAILED" note goes to Jeff the way the digests do (it says the digest
+went out only when the alert before it exited 0: `--alert-rc`), and the job exits
 non-zero. A push that failed goes out with the next run's push.
 
 **`COLLECT FAILED commit -: MANIFEST.sha256 ... holds changes this run didn't make`**

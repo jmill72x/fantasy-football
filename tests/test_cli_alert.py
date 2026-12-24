@@ -64,7 +64,8 @@ import shutil
 
 import pytest
 
-from sffl import cli
+from sffl import capture as capture_module
+from sffl import cli, gameday
 from sffl.capture import CaptureError
 from sffl.capture import SessionExpired
 from sffl.notify import JobAlert
@@ -350,7 +351,45 @@ def test_a_failed_capture_still_names_the_login_fix(alert_env, capsys):
     alert_env.fail_capture(SessionExpired("CBS served its login page"))
     _code, out = alert_env.run(capsys)
     assert "ROSTER PAGE UNREADABLE" not in out
-    assert "cbs_login.py" in out
+    assert "Fix: ./.venv/bin/python ops/cbs_login.py" in out
+
+
+_REAL_CAPTURE = capture_module.capture
+
+
+def test_a_dropped_network_still_sends_the_digest(alert_env, capsys,
+                                                  monkeypatch):
+    """Until 2026-12-23 Playwright's own error ended the run in a traceback:
+    no digest and no alert. The real `capture` runs here; only the browser
+    is a stand-in."""
+    from playwright.sync_api import Error
+
+    def no_network():
+        raise Error("Page.goto: net::ERR_INTERNET_DISCONNECTED at "
+                    "https://x.test/teams?s=SECRET\nCall log:\n  - x")
+
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", no_network)
+    monkeypatch.setattr("sffl.capture.capture", _REAL_CAPTURE)
+    (alert_env.tmp / "profile").mkdir()
+    code, out, lines = _error_lines(alert_env, capsys, monkeypatch,
+                                    "--kind", "sunday", "--game-day", "Friday")
+    assert code == 1
+    (call,) = alert_env.job_calls
+    assert (call["kind"], call["title"], call["severity"]) == (
+        "digest-failed", "SFFL Friday game day", "critical")
+    assert call["body"] == (
+        "Friday inactives\n"
+        "What changed since the last report. Kickoff is close.\n\n"
+        "!! CAPTURE FAILED: the browser could not read CBS. The network may "
+        "be down, or another Chrome may be using the stored CBS login. "
+        "(Page.goto: net::ERR_INTERNET_DISCONNECTED at https://x.test/teams)"
+        "\n\n"
+        "No roster could be read, so no lineup is shown below - an unverified "
+        "capture parses to an EMPTY roster, and a lineup built from that "
+        "would be confidently wrong.\n"
+        "Check your lineup on CBS directly. CBS did not say you are signed "
+        "out, so logging in again is unlikely to help.")
+    assert len(lines) == 1 and "the browser could not read CBS" in lines[0]
 
 
 # One plain line on stderr says why a run exits 1. On Sunday 2026-12-20 the
@@ -456,6 +495,26 @@ def test_a_game_day_digest_is_titled_by_its_day(alert_env, capsys):
     assert (call["kind"], call["title"], call["severity"]) == (
         "sunday", "SFFL Friday game day", "critical")
     assert call["body"].startswith("Friday inactives\n")
+
+
+@pytest.mark.parametrize("extra,sources,said", [
+    (("--game-day", "Friday"), {}, True),
+    (("--game-day", "Friday"), {"espn": {"ok": True}}, False),   # it was read
+    (("--game-day", "Saturday"), {}, False),       # no later digest that day
+    ((), {}, False),                               # an ordinary digest
+])
+def test_an_extra_digest_says_which_one_has_espn(
+        alert_env, capsys, monkeypatch, extra, sources, said):
+    import datetime
+    # From the schedule, not a fixed time.
+    monkeypatch.setitem(gameday.DIGESTS, gameday.FRI, datetime.time(17, 5))
+    path = alert_env.tmp / "inj.json"
+    path.write_text(json.dumps({"report": [], "intel": [],
+                                "meta": {"sources": sources}}))
+    _code, out = alert_env.run(capsys, "--kind", "sunday",
+                               "--injuries", str(path), *extra)
+    assert ("\nESPN not read; the 17:05 digest has it.\n" in out) == said
+    assert ("ESPN not read" in out) == said
 
 
 @pytest.mark.parametrize("day,suggests", [

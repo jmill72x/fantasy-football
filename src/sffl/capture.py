@@ -22,7 +22,9 @@ checked before it is written, and a failed check raises rather than returning
 a shorter string.
 """
 
+import contextlib
 import os
+import re
 
 # What CBS serves instead of the page when the session has expired. Verified
 # 2026-08-29: an unauthenticated GET of the league 302s to cbssports.com/login.
@@ -326,6 +328,28 @@ class SessionExpired(CaptureError):
     """CBS served its login page - the stored browser profile needs a re-login."""
 
 
+@contextlib.contextmanager
+def _browser_errors():
+    """Raise any Playwright error inside the block as a `CaptureError`.
+
+    A timeout is not the only way a browser fails: with the network down, or
+    another Chrome holding the profile, Playwright raises its plain `Error`,
+    and until 2026-12-23 that ended `sffl alert` in a traceback with no digest
+    at all. Its first line only (the rest is a call log), less any query
+    string.
+    """
+    from playwright.sync_api import Error as PlaywrightError
+
+    try:
+        yield
+    except PlaywrightError as exc:
+        words = (str(exc).strip().splitlines() or [""])[0]
+        raise CaptureError(
+            "the browser could not read CBS. The network may be down, or "
+            "another Chrome may be using the stored CBS login. (%s)"
+            % re.sub(r"\?\S*", "", words)[:200]) from exc
+
+
 def _is_session_expired(title, url):
     """Return True if the page title or final URL indicate an expired session.
 
@@ -386,7 +410,11 @@ def check_page_text(text, url, title=""):
     # Check for session expiry by title and/or redirect to /login.
     # Title never appears in body text, so we need it explicitly.
     # URL check catches cases where the title is unhelpful or missing.
-    if _is_session_expired(title, url):
+    expired = _is_session_expired(title, url)
+    # The messages below reach the digest and the logs, and a sign-in
+    # address can carry a token after its "?".
+    url = url.split("?", 1)[0]
+    if expired:
         raise SessionExpired(
             "%s returned the CBS sign-in page, so the stored browser profile "
             "is no longer logged in. Nothing was saved - a login page parses "
@@ -446,7 +474,8 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
 
     NOT UNIT TESTED ON PURPOSE - it launches a browser. The logic worth
     testing is pure and called here on every page: `check_page_text` and
-    `_prefix_ids` (see their own tests).
+    `_prefix_ids` (see their own tests). Only its browser errors are, with a
+    stand-in: every one reaches the caller as a `CaptureError`.
     """
     from playwright.sync_api import sync_playwright
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -461,7 +490,7 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
         os.makedirs(out_dir)
 
     written = {}
-    with sync_playwright() as pw:
+    with _browser_errors(), sync_playwright() as pw:
         ctx = launch_profile(pw, profile_dir, headless=True,
                              timeout_ms=timeout_ms)
         try:

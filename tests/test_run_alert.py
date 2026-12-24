@@ -273,8 +273,10 @@ def test_a_non_zero_run_always_leaves_a_reason_line_in_the_err_file(
     py.write_text(PY_STUB.replace(
         "    exit 0 ;;\n  collect) exit 0 ;;",
         "    exit %d ;;\n  collect) exit %d ;;" % (alert_rc, collect_rc)))
-    r, _lines, _ = _run(tree, "sunday")
+    r, lines, _ = _run(tree, "sunday")
     assert r.returncode == (alert_rc or collect_rc)
+    collect = _call(lines, "collect")
+    assert collect[collect.index("--alert-rc") + 1] == str(alert_rc)
     errors = [l for l in r.stderr.splitlines() if l.startswith("ERROR: ")]
     assert len(errors) == alert_rc + collect_rc, r.stderr
     if alert_rc:

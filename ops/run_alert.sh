@@ -355,6 +355,7 @@ if [ -z "$DRY_RUN_FLAG" ]; then
       --week "$WEEK" \
       --since "$RUN_START" \
       --results-week "$RESULTS_WEEK" \
+      --alert-rc "$ALERT_RC" \
       --notify
     COLLECT_RC=$?
     if [ "$COLLECT_RC" -ne 0 ]; then

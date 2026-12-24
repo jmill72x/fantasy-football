@@ -274,7 +274,7 @@ def _capture_live_pages(pages, profile_dir, tmp, capture_fn):
             got[key + ".txt"] = written[url]
         except (CaptureError, OSError) as exc:
             bad.append((key, str(exc)))
-        except Exception as exc:  # a Playwright error is not a CaptureError
+        except Exception as exc:  # one page's surprise never costs the others
             bad.append((key, "%s: %s" % (type(exc).__name__, exc)))
     return got, bad
 
@@ -392,8 +392,8 @@ def _cmd_collect(args, capture_fn=None, runner=None):
     if not bad:
         print("COLLECT DONE: %d unit(s), no failures" % len(units))
         return 0
-    print("COLLECT FAILED: %d step(s) - see the lines above. The alert itself "
-          "already ran; this is only the data copy." % len(bad))
+    print("COLLECT FAILED: %d step(s) - see the lines above. This is only the "
+          "data copy, not the alert." % len(bad))
     if args.notify:
         _notify_collect_failure(bad, args)
     return 1
@@ -402,14 +402,24 @@ def _cmd_collect(args, capture_fn=None, runner=None):
 def _notify_collect_failure(bad, args):
     """Send Jeff a short failure note the way the digests go. Never raises.
 
-    `info`: the digest is already with him, nothing was overwritten, and the
-    rerun is not his to do, so it may wait for a quiet moment.
+    `info`: nothing was overwritten, and the rerun is not his to do, so it may
+    wait for a quiet moment. It says the digest went out only when the alert
+    before it exited 0 (`--alert-rc`). Any other exit can mean a digest that
+    went out short or none at all, so the note claims neither.
     """
     from sffl.notify import deliver
 
     title = "SFFL data collection FAILED"
-    lines = ["The %s digest went out; copying this week's CBS pages did not "
-             "fully work:" % (args.kind or "collect")]
+    if args.alert_rc is None:
+        first = "Copying this week's CBS pages did not fully work:"
+    elif args.alert_rc == 0:
+        first = ("The digest went out; copying this week's CBS pages did not "
+                 "fully work:")
+    else:
+        first = ("The alert before this had a problem too (exit %d), so its "
+                 "digest may be short or missing. Copying this week's CBS "
+                 "pages did not fully work:" % args.alert_rc)
+    lines = [first]
     for s in bad[:6]:
         lines.append("- %s %s: %s" % (s.where, s.unit, s.detail[:160]))
     lines.append("Nothing was overwritten. Rerunning the same collect "
@@ -1917,6 +1927,7 @@ def _cmd_alert(args):
     from sffl.notify import deliver
     from sffl.pool import score_week
     from sffl import cbs_icons
+    from sffl import gameday
     from sffl import season as season_mod
 
     lg = load_league(args.league)
@@ -1935,7 +1946,8 @@ def _cmd_alert(args):
     # `args.week + 1`, the week the Tuesday-night claim deadline is for.
     week = _projection_week(args.kind, args.week)
     # The weekday's name when this is a holiday or Saturday game day's extra
-    # digest (sffl.gameday): it changes the headings only.
+    # digest (sffl.gameday): it changes the headings, and names the digest
+    # that will read ESPN when this one left it out.
     game_day = getattr(args, "game_day", None)
 
     # CBS'S OWN DESIGNATIONS (`--cbs-designations`, built 2026-10-20, OFF
@@ -2643,7 +2655,8 @@ def _cmd_alert(args):
                                      roster_rows=injury_roster_rows)
             else:
                 reports = for_roster(loaded, roster_names)
-            injury_source_notes = source_notes_from(payload) or None
+            injury_source_notes = source_notes_from(
+                payload, espn_later=gameday.digest_time(game_day)) or None
             # The official report's own week, printed in its heading (board
             # c9c9c5ea): on a Tuesday nflverse's newest report is the week
             # just played. Display only - the lineup gate reads CBS's
@@ -2717,7 +2730,8 @@ def _cmd_alert(args):
                    capture_error=capture_error,
                    roster_unreadable=roster_unreadable,
                    starters_set=starters_set,
-                   signed_out=signed_out_midway, game_day=game_day,
+                   signed_out=signed_out or signed_out_midway,
+                   game_day=game_day,
                    current_starters=current_starters,
                    unevaluated_starters=unevaluated_starters,
                    injury_error=injury_error,
@@ -3917,6 +3931,10 @@ def main(argv=None):
     co.add_argument("--notify", action="store_true",
                     help="push a short note on the alert's channels if a "
                          "step fails")
+    co.add_argument("--alert-rc", type=int, default=None,
+                    help="the exit status of the alert that ran just before "
+                         "(ops/run_alert.sh), so the note doesn't claim a "
+                         "digest that may not have gone out")
     co.set_defaults(func=_cmd_collect)
 
     gl = sub.add_parser(

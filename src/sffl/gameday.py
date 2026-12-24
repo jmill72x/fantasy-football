@@ -15,7 +15,8 @@ digest of that day precedes gets an extra one. It goes out at the last of
 `SLOTS` that leaves `LEAD` before that kickoff: the slots sit 75 minutes ahead
 of the NFL's usual 13:00, 16:30 and 20:00 starts, just after the inactives.
 Thursday night is left out on purpose: it is every week's game, and Tuesday's
-digest covers it. So are Sunday's morning games in Europe.
+digest covers it. So are Sunday's morning games in Europe. Only the day's
+FIRST kickoff is covered: a later game that day gets no digest of its own.
 
 Times are the Mac's own, which is Eastern, like CBS's.
 """
@@ -52,6 +53,14 @@ _KICKOFF = re.compile(
     r"E[SD]T\s*$", re.M | re.I)
 
 Kickoff = namedtuple("Kickoff", "weekday time")
+
+
+def digest_time(day_name):
+    """That day's regular digest time ("16:45" for Friday), or None."""
+    if day_name is None:
+        return None
+    at = DIGESTS.get(DAY_NAMES.index(day_name))
+    return at.strftime("%H:%M") if at else None
 
 
 def page_week(text):
