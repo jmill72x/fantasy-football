@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1780` passed
+- full_suite: `1784` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -76,8 +76,9 @@ the JarvisOS Overview". The file's contract is "Build 53" in the jarvis designs 
 - **Not verified live:** the Control Room half isn't built, and no real job has written yet.
   Not known: what record CBS shows after week 17, or once the site rolls over. The line keeps
   the last record it saw.
-- **Open:** after the unload nothing writes the off-season line, so the Control Room drops it
-  14 days later.
+- **Open:** after the jobs are switched off nothing writes the off-season line, so the
+  Control Room drops it 14 days later. John's pick: the Control Room says nothing about
+  Fantasy while no `com.sffl` job is installed. No date to keep, and nothing to build here.
 
 ## CBS browser is installed Google Chrome (2026-12-18)
 
@@ -164,8 +165,11 @@ commands.
   weeks are there.
 - **Sweep 2, Wednesday 2027-01-20:** `collect --backfill-weeks 17-18`, for week 18's
   stat corrections.
-- **Unload:** after sweep 2, Vision unloads the three alert jobs (launchd is Vision's
-  scope, asked through Jarvis). The hard limit is 2027-02-28.
+- **Switching the jobs off (rewritten 2026-12-25, boards 1144b975 and 96e25b4c):** all
+  five, not three. Game-day digest and Sunday alert on Tue 2027-01-05; Friday, Tuesday and
+  then the CBS sign-in check on Wed 2027-01-20, after a good sweep 2. Hard limit
+  2027-02-28. The runbook's "Switching the jobs off" has the reasons and what Vision needs;
+  `tests/test_end_of_season.py` fails when a job in `ops/` has no row there.
 - **The sweeps stay** as the 2026 backstop whether or not the fix lands before
   2027-01-15; sweep 2 also catches corrections later than that Friday.
 

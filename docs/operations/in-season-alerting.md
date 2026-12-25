@@ -19,9 +19,10 @@ the hole warning ("you will be a man short"); the shopping list moved to Tuesday
 ## The login check, and digests on holidays and Saturdays
 
 Built 2026-12-23 (board 16e1b6e7), after CBS signed us out and two digests went out with
-no advice. **Neither runs until its LaunchAgent is installed** (`ops/com.sffl.cbs-login.plist`
-and `ops/com.sffl.gameday.plist`; a human's decision, like the alerts' below); check with
-`launchctl list | grep com.sffl`.
+no advice. Their LaunchAgents are `ops/com.sffl.cbs-login.plist` and
+`ops/com.sffl.gameday.plist`; `launchctl list | grep com.sffl` shows whether they are
+loaded. When each job stops for the off-season: the preseason runbook, "Switching the jobs
+off".
 
 | Command | When it should fire | What it does |
 |---|---|---|

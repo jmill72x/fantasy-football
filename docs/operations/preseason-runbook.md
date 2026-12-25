@@ -73,7 +73,7 @@ recreate it with `./.venv/bin/python ops/cbs_login.py`.
 | The days after the auction | Prices, bids, TQB map, out-of-sample check, refit (steps 11 and 12) |
 | Before week 1 | In-season switch-over (step 13) |
 | Every week in season | Collect and archive: automatic with each alert run; check it ran (below) |
-| After the last week, before CBS rolls over | Season results, then the curves decision (step 6) |
+| After the last week, before CBS rolls over | Season results, then the curves decision (step 6). Switch the jobs off ("Switching the jobs off", below) |
 
 ## Season-bound values
 
@@ -365,8 +365,8 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   `expect_tokens` guards refuse them loudly. A dry run still captures, so it overwrites
   `data/captures/` and re-runs the injury fetch (a `claude -p` call). It collects nothing
   (below); the scheduled runs have already kept their own pages.
-- The launchd jobs and their schedules are Vision's; ask through Jarvis if they need to be
-  reloaded.
+- The launchd jobs and their schedules are Vision's. The season's end took all five out of
+  `~/Library/LaunchAgents`: ask through Jarvis for every `ops/*.plist` to be put back.
 
 ## Collect and archive, every week in season
 
@@ -463,7 +463,41 @@ relies on these alone.
 - Archive, verify both copies, and add the season to the private data repo
   (`jmill72x/fantasy-football-data`).
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
-- The alert jobs keep running after week 18 (the week is clamped at 18). After sweep 2,
-  ask Vision, through Jarvis, to unload the three alert jobs (`com.sffl.alert.tuesday`,
-  `com.sffl.alert.friday` and `com.sffl.alert.sunday`) for the off-season. The hard limit
-  for the unload is 2027-02-28.
+- Switch the jobs off on two days, the first before the sweeps: the next section.
+
+### Switching the jobs off
+
+Five jobs, in the order they stop. The dates are the 2026 season's; for another season,
+count from its last STRIPES week. Every scheduled job in `ops/` needs a row here
+(`tests/test_end_of_season.py`).
+
+| # | Job | Last useful run | Switch off | Why then |
+|---|---|---|---|---|
+| 1 | `com.sffl.gameday` | Sat 2027-01-02 | Tue 2027-01-05 | It exists for Jeff's lineup, and STRIPES ends with week 17. Left on, it can send a critical alert for a Saturday game in week 18 (01-09) |
+| 2 | `com.sffl.alert.sunday` | Sun 2027-01-03 | Tue 2027-01-05 | The same, and it collects no results. Left on, it sends a critical alert on 01-10 and 01-17 |
+| 3 | `com.sffl.alert.friday` | Fri 2027-01-15 | Wed 2027-01-20, after sweep 2 | It takes week 17's corrected results on 01-08 and week 18's on 01-15 |
+| 4 | `com.sffl.alert.tuesday` | Tue 2027-01-19 | Wed 2027-01-20, after sweep 2 | It takes week 17's results on 01-05, the day the season ends, and week 18's on 01-12 and 01-19 |
+| 5 | `com.sffl.cbs-login` | Wed 2027-01-20, 09:00 | Wed 2027-01-20, last, after sweep 2 | A sweep reads CBS with the saved sign-in, and nothing else notices a sign-out between digests |
+
+- **Between the last STRIPES week and sweep 2,** only the Tuesday and Friday jobs and the
+  sign-in check have work. The sweeps take the same results again, but they are run by
+  hand, so the two jobs are the backstop. The price is four digests after the
+  season has ended (01-08, 01-12, 01-15 and 01-19).
+- **The sign-in check waits for a good sweep 2,** not for the date: `COLLECT DONE`, no
+  failed step. If the sweep slips, the check stays on. It is silent while CBS is signed in.
+- **Run a sweep after the 09:00 check has finished,** never beside a job: they share one
+  browser profile.
+- **The hard limit is 2027-02-28.** From 03-01 every digest opens with
+  `!! STALE SEASON VALUES`.
+- **The Overview line** reads as old from Sunday noon to Tuesday once the Sunday job is
+  off, because the Friday line still expects a Sunday digest.
+
+**For Vision** (through Jarvis, with Jeff's OK for each day):
+
+1. Tue 2027-01-05, before Wed 01-06 11:45: `com.sffl.gameday` and `com.sffl.alert.sunday`.
+2. Wed 2027-01-20, once John says sweep 2 is good, and before Fri 01-22 16:45:
+   `com.sffl.alert.friday`, `com.sffl.alert.tuesday`, then `com.sffl.cbs-login`.
+
+Unload each one while it isn't running, and take its plist out of `~/Library/LaunchAgents`.
+A plist left there loads again at the next login, and `job-status` and `missed-runs` report
+it as not loaded. The copies in `ops/` stay for step 13.

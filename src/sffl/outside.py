@@ -46,8 +46,9 @@ MAX_BYTES = 4096
 MAX_STATE_BYTES = 64 * 1024
 _PLAIN = re.compile(r"[ -~]+\Z")
 # The projections page's name cell can hold any text, so only what looks like a
-# player's name is shown: no markup, no link.
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .'-]{0,29}\Z")
+# player's name is shown: no markup, no link. Two letters after a dot is a web
+# address ("x.test"), never "A.J." or "St. Brown".
+_NAME = re.compile(r"(?!.*\.[A-Za-z]{2})[A-Za-z0-9][A-Za-z0-9 .'-]{0,29}\Z")
 _RECORD = re.compile(r"^\((\d+) ?- ?(\d+) ?- ?(\d+)\)\s*$", re.M)
 
 # The login check's own time (ops/com.sffl.cbs-login.plist): a sign-out line
