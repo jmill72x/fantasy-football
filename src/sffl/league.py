@@ -13,6 +13,7 @@ class LeagueProfile(object):
         self.name = raw["name"]
         self.season = int(raw["season"])
         self.trade_deadline = raw.get("trade_deadline")   # a date, or None
+        self.last_week = raw.get("last_week")   # the final's week, or None
         self.teams = int(raw["teams"])
         self.budget = int(raw["budget"])
         self.roster_size = int(raw["roster_size"])

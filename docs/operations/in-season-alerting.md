@@ -226,6 +226,31 @@ broke is `[JOB ALERT FAILED]` instead.
 A rehearsal (`--dry-run`) runs the command with its own `--dry-run`: it checks the digest
 and sends nothing.
 
+## The line on the JarvisOS Overview
+
+Since 2026-12-25 (board e06aac0a, `src/sffl/outside.py`). After the alert has gone out, the
+job leaves one to three short lines in
+`~/.local/state/jarvis-os/outside/fantasy-football.json`, and the Control Room shows them:
+"Week 17: lineup set. The season ends Tue, Jan 5." They carry the week, whether CBS has
+eight starters who will play, Jeff's record and the season's end; never a ranking or a
+projection.
+
+- **Every digest writes it**, `run_gameday.sh digest`'s extra ones included. The login check
+  writes only when CBS has signed us out, and once more when it is signed in again. A dry run
+  never does.
+- **The Control Room makes the folder.** Without it there is no file, no message and no
+  error. A link, someone else's folder or one others can write to is refused.
+- **It can't fail an alert.** It runs after the sends. Any problem is one line in the job's
+  `.log`: `[JarvisOS Overview line not written (<why>)]`. Success reads
+  `[JarvisOS Overview line written]`.
+- **It is as old as the last digest.** "The lineup needs you" stays after Jeff fixes the
+  lineup, until the next digest. `goodForHours` ends an hour after the next digest is due, so
+  a missed job shows as old.
+- **"Won week 16"** compares the record on the team page with the last one kept in
+  `data/cache/outside-line.json`. With no earlier record it gives the record alone.
+- **After the season** it says the season is over, for as long as a digest runs to write it.
+  The Control Room drops a file 14 days old, so the line goes two weeks after the unload.
+
 ## "I got no alert"
 
 The digest **always sends**, even when capture or scoring fails outright - `sffl alert`

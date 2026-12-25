@@ -3,6 +3,7 @@
 name: STRIPES FANTASY FOOTBALL LEAGUE
 season: 2026
 trade_deadline: 2026-12-10   # CBS's /rules page; the last day the digest looks for trades
+last_week: 17                # CBS's /rules page: the playoffs are weeks 15 to 17
 teams: 12
 budget: 110
 roster_size: 13

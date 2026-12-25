@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1675` passed
+- full_suite: `1780` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -60,6 +60,24 @@ severity table are in `docs/operations/in-season-alerting.md`, "How an alert rea
   own (`alert.push_kind`). The live Jarvis release has both titles (checked 12-23).
 - **Not verified live:** no real alert has gone this way. Check the first run after
   landing: a `[job-alert] {...}` line in `logs/alert-<kind>.log`.
+
+## THE LINE ON THE JARVISOS OVERVIEW 2026-12-25: built on `john/outside-line-1225` (board e06aac0a)
+
+`src/sffl/outside.py`, called last in `sffl alert` and `sffl login-check`; the shell scripts
+are unchanged. What it writes and when: `docs/operations/in-season-alerting.md`, "The line on
+the JarvisOS Overview". The file's contract is "Build 53" in the jarvis designs folder.
+
+- **Inert until the Control Room makes the folder** (`~/.local/state/jarvis-os/outside/`).
+- **The record is on the team page**, "(W - L - T)", playoffs included. On all 26 archived
+  pages its games add up to the page's week minus one, so a week's result is the step from
+  one record to the next. The first digest after landing has nothing to compare with.
+- **New in the league profile:** `last_week: 17`. With `WEEK1` it gives the last day, Tue
+  2027-01-05.
+- **Not verified live:** the Control Room half isn't built, and no real job has written yet.
+  Not known: what record CBS shows after week 17, or once the site rolls over. The line keeps
+  the last record it saw.
+- **Open:** after the unload nothing writes the off-season line, so the Control Room drops it
+  14 days later.
 
 ## CBS browser is installed Google Chrome (2026-12-18)
 
@@ -97,10 +115,9 @@ Saturdays".
 - **New:** `sffl login-check` (0 in, 3 out and one alert, 4 no usable answer), `sffl
   kickoffs [--due]`, `src/sffl/gameday.py`, `ops/run_gameday.sh login|digest`, and
   `sffl alert --game-day <weekday>`.
-- **Not scheduled yet.** The two LaunchAgents are written, in `ops/com.sffl.cbs-login.plist`
-  and `ops/com.sffl.gameday.plist`, and `tests/test_gameday.py` holds them to `SLOTS`.
-  Loading them is Vision's, with Jeff's OK, and only after this is in the main checkout,
-  which they run. Their names stay outside `com.sffl.alert.*`: tests read that pattern as
+- **Scheduled.** Both LaunchAgents (`ops/com.sffl.cbs-login.plist` and
+  `ops/com.sffl.gameday.plist`) are installed, and the game-day one ran on 12-24
+  (`logs/gameday.log`). `tests/test_gameday.py` holds them to `SLOTS`. Their names stay outside `com.sffl.alert.*`: tests read that pattern as
   digest kinds.
 - **The schedule is CBS's team page**, not an NFL feed: the repo has none, and the page
   already carries every rostered player's kickoff. Replayed on all 26 archived pages: an

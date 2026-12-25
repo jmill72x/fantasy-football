@@ -1901,7 +1901,8 @@ def _cmd_alert(args):
     from sffl.alert import (POSITION_NOT_CAPTURED, PROJECTION_MISSING,
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
                             BoardRow, STALE_PROJECTIONS_HOURS,
-                            alert_severity, compose, push_kind)
+                            _start_sit_diff, alert_severity, compose,
+                            push_kind)
     from sffl.calibrate import load_curves
     from sffl.capture import CaptureError, SessionExpired, capture
     from sffl.pool import score_season, score_season_calibrated
@@ -1928,6 +1929,7 @@ def _cmd_alert(args):
     from sffl.pool import score_week
     from sffl import cbs_icons
     from sffl import gameday
+    from sffl import outside
     from sffl import season as season_mod
 
     lg = load_league(args.league)
@@ -2014,6 +2016,9 @@ def _cmd_alert(args):
     # Names CBS has in the STARTING lineup who will not play. None until the
     # projections (which carry the designations) are read: `alert_severity`.
     starters_out = None
+    # Starters on their bye who are not out as well, for the Overview line.
+    starters_bye = []
+    roster_path = None
     reports = []
     sidelined = []
     result = None
@@ -2387,6 +2392,10 @@ def _cmd_alert(args):
             (resolved[r].name, resolved[r].pos)
             for r in roster_rows
             if r in resolved and (resolved[r].opp or "").strip().upper() == "BYE")
+        starters_bye = [
+            resolved[r].name for r in starter_rows
+            if r in resolved and not is_out(resolved[r].status)
+            and (resolved[r].name, resolved[r].pos) in on_bye_keys]
 
         result = best_lineup(lg, [
             Candidate(name=resolved[r].name, pos=resolved[r].pos,
@@ -2975,6 +2984,21 @@ def _cmd_alert(args):
         print("ERROR: %s alert: %s" % (args.kind, "; ".join(problems)),
               file=sys.stderr)
 
+    # Fantasy's line on the JarvisOS Overview, last of all: the digest is out,
+    # and this can neither raise nor change the exit code (see sffl.outside).
+    outside.after_alert(
+        args.dry_run, args.kind, week,
+        args.week if args.kind == "tuesday" else args.week - 1,
+        lg, getattr(args, "week1", None), roster_path,
+        changes=lambda: len(_start_sit_diff(
+            result, current_starters, sidelined, unevaluated_starters)[0])
+        if result and current_starters else 0,
+        signed_out=signed_out or signed_out_midway, unread=unread,
+        # Without CBS's labels nobody was checked for Out at all.
+        unchecked=bool(starters_unchecked or not cbs_designations
+                       or week_mismatch or stale_projections),
+        starters_set=starters_set, out=starters_out or [], bye=starters_bye)
+
     # A capture failure, an all-projections failure, a DEGRADED run (the
     # injury fetch produced nothing, or produced something that is not
     # from this run, or one to three of the four position-group pages
@@ -3083,7 +3107,7 @@ def _cmd_login_check(args):
     """
     import datetime
 
-    from sffl import gameday
+    from sffl import gameday, outside
     from sffl.capture import SessionExpired, capture
     from sffl.notify import deliver
 
@@ -3092,7 +3116,8 @@ def _cmd_login_check(args):
                           os.path.join(args.captures, LOGIN_CHECK_DIR),
                           args.profile_dir)
         with open(written[args.team_url]) as fh:
-            week = gameday.page_week(fh.read())
+            page = fh.read()
+        week = gameday.page_week(page)
         if week is None:
             raise ValueError("the page CBS sent is not the team page")
     except SessionExpired:
@@ -3104,6 +3129,8 @@ def _cmd_login_check(args):
         print("ERROR: login check: CBS has signed us out%s"
               % ("; delivery: " + ", ".join(failed) if failed else ""),
               file=sys.stderr)
+        outside.after_login_check(args.dry_run, False,
+                                  lambda: saved[0] if saved else [])
         return 3
     except Exception as exc:
         # Broad on purpose: a browser or network error of any class means "no
@@ -3115,6 +3142,8 @@ def _cmd_login_check(args):
               file=sys.stderr)
         return 4
     print("CBS is signed in (the team page shows week %d)." % week[1])
+    outside.after_login_check(args.dry_run, True,
+                              lambda: gameday.kickoffs(page))
     return 0
 
 

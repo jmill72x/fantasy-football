@@ -63,6 +63,13 @@ def _no_real_alert_commands(monkeypatch):
                         "/nonexistent/discord-post")
 
 
+@pytest.fixture(autouse=True)
+def _no_overview_line(monkeypatch):
+    # The real folder is the Control Room's, and the real record is the jobs'.
+    monkeypatch.setattr("sffl.outside.FOLDER", "/nonexistent/outside")
+    monkeypatch.setattr("sffl.outside.STATE", "/nonexistent/state.json")
+
+
 @functools.lru_cache(maxsize=1)
 def _default_profile_season():
     from sffl.cli import DEFAULT_LEAGUE
