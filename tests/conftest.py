@@ -82,3 +82,11 @@ def _default_profile_season():
 def _in_season_today(monkeypatch):
     day = datetime.date(_default_profile_season(), 10, 21)
     monkeypatch.setattr("sffl.season.today", lambda: day)
+
+
+@pytest.fixture(autouse=True)
+def _before_any_kickoff(monkeypatch):
+    # The clock the alert compares kickoffs with. The fixtures are week 1's
+    # pages, so without this every player on them is locked from that week on.
+    now = datetime.datetime(_default_profile_season(), 9, 1, 12, 0)
+    monkeypatch.setattr("sffl.cli._eastern_now", lambda: now)

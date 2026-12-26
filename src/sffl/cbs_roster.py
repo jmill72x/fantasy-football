@@ -164,6 +164,7 @@ even TQB/DST team-aggregate rows carry their own synthetic id.
 import re
 from collections import namedtuple
 
+from sffl import gameday
 from sffl.cbs_weekly import _NAME_SWALLOWED_POSITION, _STATUS_TAGS
 
 _POS = r"TQB|QB|RB|WR|TE|K|DST"
@@ -200,7 +201,7 @@ _ROW = re.compile(
     r"\s*[•-]\s*"
     r"(?P<team>[A-Z]{2,3})"
     r" ?\t"
-    r"@?[A-Z]{2,3}(?:\t.*)?$" % (_POS, _POS, _POS_LIST)
+    r"@?(?P<opp>[A-Z]{2,3})(?:\t.*)?$" % (_POS, _POS, _POS_LIST)
 )
 
 _RESERVES_MARKER = "RESERVES"
@@ -634,3 +635,29 @@ def parse_lineup_rows(path):
     if not starters and not reserves:
         raise _empty_roster_error(path)
     return starters, reserves
+
+
+def parse_games(path):
+    """{(name, slot, team): (opponent, Kickoff or None)} for every player row.
+
+    The kickoff sits on a line of its own below the row, and stays there once
+    the game has started. It is None on a bye (opponent "BYE") and when that
+    line is missing or unreadable; the search stops where the next row starts,
+    so it is never a neighbour's. Raw page text, like `RosterRow`.
+    """
+    lines = [line for _id, line in _iter_lines(path)]
+    games = {}
+    for i, line in enumerate(lines):
+        m = _ROW.match(line)
+        if not m:
+            continue
+        own = []
+        for below in lines[i + 1:i + 1 + _ID_LOOKAHEAD]:
+            if _starts_another_row(below) or _ends_table(below):
+                break
+            own.append(below)
+        found = gameday.kickoffs("\n".join(own))
+        games.setdefault(
+            (m.group("name").strip(), m.group("slot"), m.group("team")),
+            (m.group("opp"), found[0] if len(found) == 1 else None))
+    return games

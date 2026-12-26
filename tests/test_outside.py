@@ -590,7 +590,7 @@ rig = json.load(open(os.environ["RIG"]))
 sys.path.insert(0, rig["src"])
 from sffl import capture, cli, notify, outside, season
 now = datetime.datetime.fromisoformat(rig["now"])
-outside._now = lambda: now
+outside._now = cli._eastern_now = lambda: now
 season.today = lambda: now.date()
 if rig.get("broken"):
     outside.lines_for = lambda *a, **k: 1 / 0
@@ -705,7 +705,11 @@ def _said(home):
 def test_the_scripts_leave_the_line(home):
     r = home("run_alert.sh", "friday")
     assert "[JarvisOS Overview line written]" in r.stdout, r.stdout + r.stderr
-    assert "lineup is already optimal" in r.stdout
+    # The page's Wednesday and Thursday games are over by this Friday.
+    assert "LOCKED, can't be moved: Patriots (starting); 49ers, TreVeyon " \
+        in r.stdout
+    assert "no changes to make - this is the best lineup you can still set" \
+        in r.stdout
     assert _said(home) == ["Week 16: lineup set. " + END, "The record is 4-11."]
     r = home("run_alert.sh", "friday", swap=True)
     assert "    Jameson Williams Rico Dowdle\n" in r.stdout

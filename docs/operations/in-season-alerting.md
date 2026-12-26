@@ -388,6 +388,31 @@ The yaml's slots are the same rule: TQB, RB, WR, FLEX x3, K, DST. The third slot
 until `john/slot-count`, which let the optimizer clear the WR floor with a TE, a lineup CBS
 refuses. No archived week's optimum changed (16 of 16 units, wk06 to wk12).
 
+## "The digest says LOCKED"
+
+Since 2026-12-26 (board 13979830). CBS locks each player five minutes before his own game,
+and one whose team has played can't be added or dropped until the week is over (the league's
+`/rules` page). So the digest takes a locked player as fixed: a starter keeps his place, a
+reserve can't come in, and neither is a drop. `BEST LINEUP YOU CAN STILL SET` is the best one
+left; locked players are marked, and their points are still CBS's projection, not the result.
+
+Kickoffs come from the team page this run saved. It prints weekdays only, so the date comes
+from `--week1` and the page's own week, on Eastern time whatever the Mac's zone. A player on a
+bye never locks. On a Tuesday the page shows the coming week and nobody is locked.
+
+When it can't tell, it advises as if nothing had started, says so and still goes out with the
+same exit code:
+
+- `Couldn't tell which games have started (<why>)`: no `--week1`, or the page shows another
+  week, or no kickoff on it could be read. The last one means CBS changed the page: see
+  `cbs_roster.parse_games`.
+- `Couldn't read the kickoff for <player>`: only his line was unreadable.
+- `Kickoff not known for <pickup>`: a free agent's kickoff is known only when one of Jeff's
+  players is in the same game, because CBS's player pages don't print it.
+
+A locked starter who is out doesn't make a Friday critical or change the lock screen's title:
+nothing can be done about him.
+
 ## Where the injury news comes from
 
 Since the StatsDeck switch, `ops/run_alert.sh` runs `sffl injuries-fetch` (no Claude

@@ -19,6 +19,13 @@ digest covers it. So are Sunday's morning games in Europe. Only the day's
 FIRST kickoff is covered: a later game that day gets no digest of its own.
 
 Times are the Mac's own, which is Eastern, like CBS's.
+
+LOCKS (board 13979830). The same kickoffs say who can't be moved any more:
+CBS locks a player five minutes before his own game, and one whose team has
+played stays locked, for the lineup and for adds and drops, until the week is
+over (the league's /rules page). `read_locks` works that out per NFL team, so a
+rostered player's kickoff also covers a free agent on his team or the opponent.
+A team with nobody of Jeff's in its game is unknown, never guessed.
 """
 
 import datetime
@@ -53,6 +60,80 @@ _KICKOFF = re.compile(
     r"E[SD]T\s*$", re.M | re.I)
 
 Kickoff = namedtuple("Kickoff", "weekday time")
+
+# How long before his kickoff CBS locks a player (/rules, "Lineup Deadline").
+LOCK = datetime.timedelta(minutes=5)
+BYE = "BYE"
+
+
+class Locks(namedtuple("Locks", "times now begun problem")):
+    """Which NFL teams' players are locked at `now`.
+
+    `times` is {team: its kickoff as a datetime, or BYE}; a team that is not
+    in it is unknown. `begun` is False before the week's Wednesday, when
+    nobody can be locked. `problem` is why nothing at all could be told, or
+    None.
+    """
+
+    __slots__ = ()
+
+    def locked(self, team):
+        """True, False, or None for "can't tell"."""
+        if self.problem:
+            return None
+        if not self.begun:
+            return False
+        at = self.times.get(team)
+        if at is None:
+            return None
+        return at != BYE and self.now >= at - LOCK
+
+
+def read_locks(games, shown, week, season, week1, now):
+    """The `Locks` for one team page.
+
+    `games` is [(team, opponent, Kickoff or None)], one per rostered player,
+    `opponent` BYE on a bye. `shown` is the page's own (year, week), `week` the
+    one the digest is for. The page prints weekdays only, so the dates come from
+    `week1`, the season's week-1 date, and never from when the page was saved.
+    """
+    problem = None
+    if week1 is None:
+        problem = "this run was not given the season's week-1 date"
+    elif week1.year != season:
+        problem = "the week-1 date is from another season"
+    elif shown is None:
+        problem = "the team page doesn't say which week it shows"
+    elif shown != (season, week):
+        problem = ("the team page shows week %d of %d, not week %d"
+                   % (shown[1], shown[0], week))
+    if problem:
+        return Locks({}, now, False, problem)
+
+    # An NFL week runs Wednesday to Tuesday.
+    start = datetime.datetime.combine(
+        week1 - datetime.timedelta(days=(week1.weekday() - WED) % 7)
+        + datetime.timedelta(weeks=week - 1), datetime.time())
+    times, unsure = {}, set()
+    for team, opponent, kickoff in games:
+        if opponent == BYE:
+            found = {team: BYE}
+        elif kickoff is None:
+            continue
+        else:
+            at = datetime.datetime.combine(
+                start.date() + datetime.timedelta(
+                    days=(kickoff.weekday - WED) % 7), kickoff.time)
+            found = {team: at, opponent: at}
+        for key, value in found.items():
+            if times.setdefault(key, value) != value:
+                unsure.add(key)
+    for key in unsure:                  # two rows disagree: not a fact
+        del times[key]
+    begun = now >= start
+    if begun and not times:
+        problem = "no kickoff time could be read on the team page"
+    return Locks(times, now, begun, problem)
 
 
 def digest_time(day_name):

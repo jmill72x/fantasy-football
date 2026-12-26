@@ -1887,6 +1887,39 @@ class _AllProjectionsFailed(Exception):
     """
 
 
+def _eastern_now():
+    """The time on the clock CBS prints kickoffs by, as a naive datetime.
+    Tests pin it."""
+    import datetime
+    import zoneinfo
+
+    return datetime.datetime.now(
+        zoneinfo.ZoneInfo("America/New_York")).replace(tzinfo=None)
+
+
+def _game_locks(roster_path, week, season, week1):
+    """(team -> locked?, problem): `gameday.Locks` for a team page just read.
+
+    Never raises. The locks only take advice away, so whatever goes wrong here
+    must cost one line in the digest, never the digest.
+    """
+    from sffl import cbs_roster, gameday
+    from sffl.identity import normalize_team
+
+    try:
+        with open(roster_path) as fh:
+            shown = gameday.page_week(fh.read())
+        games = [(normalize_team(team), normalize_team(opp), kickoff)
+                 for (_name, _slot, team), (opp, kickoff)
+                 in cbs_roster.parse_games(roster_path).items()]
+        locks = gameday.read_locks(games, shown, week, season, week1,
+                                   _eastern_now())
+        return locks.locked, locks.problem
+    except Exception as exc:
+        return (lambda team: None), ("reading the kickoffs failed: %s"
+                                     % type(exc).__name__)
+
+
 def _cmd_alert(args):
     """Capture, score, and push one digest. The launchd entry point.
 
@@ -1901,8 +1934,8 @@ def _cmd_alert(args):
     from sffl.alert import (POSITION_NOT_CAPTURED, PROJECTION_MISSING,
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
                             BoardRow, STALE_PROJECTIONS_HOURS,
-                            _start_sit_diff, alert_severity, compose,
-                            push_kind)
+                            Locked, _start_sit_diff, alert_severity,
+                            compose, push_kind)
     from sffl.calibrate import load_curves
     from sffl.capture import CaptureError, SessionExpired, capture
     from sffl.pool import score_season, score_season_calibrated
@@ -1924,7 +1957,7 @@ def _cmd_alert(args):
     from sffl.injuries import (report_week_from, reports_from,
                                rows_to_reports, source_notes_from)
     from sffl.league import load_league
-    from sffl.lineup import Candidate, best_lineup
+    from sffl.lineup import HELD, SHUT, Candidate, best_lineup
     from sffl.notify import deliver
     from sffl.pool import score_week
     from sffl import cbs_icons
@@ -2016,6 +2049,9 @@ def _cmd_alert(args):
     # Names CBS has in the STARTING lineup who will not play. None until the
     # projections (which carry the designations) are read: `alert_severity`.
     starters_out = None
+    # Who can't be moved because his game has started (an `alert.Locked`).
+    # None until the roster and a projections page were read.
+    locked = None
     # Starters on their bye who are not out as well, for the Overview line.
     starters_bye = []
     roster_path = None
@@ -2378,11 +2414,56 @@ def _cmd_alert(args):
             unevaluated_starters.append(
                 (row.name, row.slot, _why_unscored(row)))
 
+        # GAMES THAT HAVE STARTED (board 13979830). CBS moves no player from
+        # five minutes before his kickoff, and drops or adds none until next
+        # week. Until 12-26 the digest ignored that, and on a Saturday advised
+        # swapping two kickers who had both played on Friday. So every
+        # candidate below carries his lock, and the lineup is the best one
+        # that can still be reached.
+        team_locked, lock_problem = _game_locks(
+            roster_path, week, lg.season, getattr(args, "week1", None))
+        lock_of = {}
+        no_kickoff = []
+        for r in roster_rows:
+            state = team_locked(normalize_team(r.team))
+            if state:
+                lock_of[r] = HELD if r in starter_rows else SHUT
+            elif state is None and not lock_problem:
+                no_kickoff.append(r.name)
+        locked_keys = set()
+        for r in lock_of:
+            locked_keys.add((r.name, r.slot, normalize_team(r.team)))
+            if r in resolved:
+                locked_keys.add((resolved[r].name, resolved[r].pos,
+                                 resolved[r].team))
+        locked = Locked(
+            keys=locked_keys,
+            starters=[r.name for r in roster_rows if lock_of.get(r) == HELD],
+            bench=[r.name for r in roster_rows if lock_of.get(r) == SHUT],
+            unknown=no_kickoff, problem=lock_problem)
+
+        def _candidate(r):
+            """The roster row as the optimizer sees him, lock included. A
+            locked player nobody could score still holds his place."""
+            lock = lock_of.get(r, "")
+            if r not in resolved:
+                return Candidate(name=r.name, pos=r.slot, points=0.0,
+                                 team=normalize_team(r.team), lock=lock)
+            p = resolved[r]
+            return Candidate(
+                name=p.name, pos=p.pos, team=p.team, positions=p.positions,
+                points=(0.0 if lock and is_out(p.status)
+                        else score_week(lg, p, curves)), lock=lock)
+
+        # Nothing can be done about a locked starter who is out, so he is no
+        # reason to call the lineup one to fix; he is marked in the lineup.
         sidelined = sorted((resolved[r].name, resolved[r].status)
                            for r in roster_rows
-                           if r in resolved and is_out(resolved[r].status))
+                           if r in resolved and is_out(resolved[r].status)
+                           and lock_of.get(r) != HELD)
         starters_out = [resolved[r].name for r in starter_rows
-                        if r in resolved and is_out(resolved[r].status)]
+                        if r in resolved and is_out(resolved[r].status)
+                        and r not in lock_of]
         # CBS prints BYE in the opponent column and zeroes the stat line, so
         # a bye player is a genuine 0.00 rather than a missing row. The
         # optimizer will still START him when nothing better is rostered at
@@ -2398,12 +2479,9 @@ def _cmd_alert(args):
             and (resolved[r].name, resolved[r].pos) in on_bye_keys]
 
         result = best_lineup(lg, [
-            Candidate(name=resolved[r].name, pos=resolved[r].pos,
-                      points=score_week(lg, resolved[r], curves),
-                      team=resolved[r].team,
-                      positions=resolved[r].positions)
-            for r in roster_rows
-            if r in resolved and not is_out(resolved[r].status)])
+            _candidate(r) for r in roster_rows
+            if lock_of.get(r) == HELD
+            or (r in resolved and not is_out(resolved[r].status))])
 
         # WAIVER TARGETS - the whole reason the Tuesday run exists, and
         # missing from it until 2026-09-16. The digest reasoned only about
@@ -2431,12 +2509,8 @@ def _cmd_alert(args):
                             "(see PROJECTIONS DEGRADED)")
         elif args.kind in ("tuesday", "friday"):
             try:
-                my_cands = [
-                    Candidate(name=resolved[r].name, pos=resolved[r].pos,
-                              points=score_week(lg, resolved[r], curves),
-                              team=resolved[r].team,
-                              positions=resolved[r].positions)
-                    for r in roster_rows if r in resolved]
+                my_cands = [_candidate(r) for r in roster_rows
+                            if r in resolved or r in lock_of]
                 owned_keys = set((c.name, c.pos, c.team) for c in my_cands)
                 # One classifier for the pool, built from the page that
                 # produced most of it. `_cmd_week` keys a classifier per
@@ -2454,6 +2528,8 @@ def _cmd_alert(args):
                         continue      # owned by another manager, or unclear
                     if is_out(p.status):
                         continue      # will not play; not a claim worth making
+                    if team_locked(p.team):
+                        continue      # his game has started
                     free.append(p)
                 scored = []
                 for p in free:
@@ -2465,11 +2541,19 @@ def _cmd_alert(args):
                         scored.append((g, c, p))
                 scored.sort(key=lambda t: (-t[0], -t[1].points, t[1].name))
                 waiver_targets = []
-                for g, c, p in scored[:3]:
-                    drop, _net = best_add_drop(lg, my_cands, c)
+                for g, c, p in scored:
+                    if len(waiver_targets) == 3:
+                        break
+                    drop, net = best_add_drop(lg, my_cands, c)
+                    if lock_of and not net:
+                        # Everyone who could be dropped has played, or
+                        # dropping one of the others costs what the add gains.
+                        continue
                     waiver_targets.append(
-                        (c.name, c.pos, g, drop.name if drop else None,
-                         p.player_id or "", (p.avail or "").strip()))
+                        (c.name, c.pos, net if lock_of else g,
+                         drop.name if drop else None,
+                         p.player_id or "", (p.avail or "").strip(),
+                         team_locked(p.team) is None and not lock_problem))
             except Exception as exc:
                 # Same posture as the trade block: a convenience on a job
                 # whose real purpose is injury news. Reported, never fatal.
@@ -2740,7 +2824,7 @@ def _cmd_alert(args):
                    roster_unreadable=roster_unreadable,
                    starters_set=starters_set,
                    signed_out=signed_out or signed_out_midway,
-                   game_day=game_day,
+                   game_day=game_day, locked=locked,
                    current_starters=current_starters,
                    unevaluated_starters=unevaluated_starters,
                    injury_error=injury_error,
@@ -2936,7 +3020,10 @@ def _cmd_alert(args):
     # and prints every failure, so none of them ends this run in a traceback.
     # A starter with no projection, or one from a page whose designations could
     # not be read, was never checked for Out: `alert_severity` counts that.
-    starters_unchecked = bool(unevaluated_starters) or any(
+    # Not for a locked one: nothing can be done about him.
+    starters_unchecked = any(
+        not (locked and any((name, pos) == key[:2] for key in locked.keys))
+        for name, pos, _why in unevaluated_starters or []) or any(
         page != "roster" for page, _reason in designation_failures)
     # The RB-WR-TE page alone is enough to call the digest failed: it scores
     # five of the eight slots, and without it there is no waiver advice.
@@ -2991,7 +3078,8 @@ def _cmd_alert(args):
         args.week if args.kind == "tuesday" else args.week - 1,
         lg, getattr(args, "week1", None), roster_path,
         changes=lambda: len(_start_sit_diff(
-            result, current_starters, sidelined, unevaluated_starters)[0])
+            result, current_starters, sidelined, unevaluated_starters,
+            locked.keys if locked else ())[0])
         if result and current_starters else 0,
         signed_out=signed_out or signed_out_midway, unread=unread,
         # Without CBS's labels nobody was checked for Out at all.

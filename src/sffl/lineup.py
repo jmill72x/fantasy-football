@@ -35,8 +35,14 @@ from collections import namedtuple
 # just `pos`, which is every ordinary player. `pos` stays the primary code,
 # the one identity and the alert's diff key on; only slot eligibility reads
 # `positions` (see `eligible_positions`).
-Candidate = namedtuple("Candidate", "name pos points team positions",
-                       defaults=("", ()))
+#
+# `lock` is OPTIONAL too: HELD for a starter and SHUT for a reserve whose game
+# has started (sffl.gameday.read_locks). CBS moves neither, so the best lineup
+# is the best one with every HELD player in it and no SHUT one, and neither may
+# be dropped. "" is a player who can still be moved.
+HELD, SHUT = "held", "shut"
+Candidate = namedtuple("Candidate", "name pos points team positions lock",
+                       defaults=("", (), ""))
 LineupResult = namedtuple("LineupResult", "slots total")
 
 _FLEX = ("RB", "WR", "TE")
@@ -108,7 +114,12 @@ def best_lineup(lg, candidates):
     takes `_best_lineup_exact`: the subset argument in the module docstring
     needs each player to satisfy exactly one floor, and a dual player can
     satisfy both floors in the subset check while filling only one slot.
+
+    With locked players (`Candidate.lock`) it is the best lineup that can still
+    be reached: see `_best_reachable`.
     """
+    if any(x.lock for x in candidates):
+        return _best_reachable(lg, candidates)
     if any(_is_multi(x) for x in candidates):
         return _best_lineup_exact(lg, candidates)
     remaining = list(candidates)
@@ -148,6 +159,35 @@ def best_lineup(lg, candidates):
     # return an int total - the brief specifies float.
     total = sum((x.points for _s, x in slots if x is not None), 0.0)
     return LineupResult(slots=slots, total=total)
+
+
+# More than any lineup scores, so no unlocked player ever outranks a HELD one.
+_HELD_BONUS = 1e6
+
+
+def _best_reachable(lg, candidates):
+    """`best_lineup` when some games have started: SHUT players are left out,
+    and HELD ones get a bonus that puts all of them in. They all fit, since
+    CBS has them in one legal lineup already. The bonus only picks who plays:
+    a second pass over those players hands out the slots, by their points."""
+    own = {}                # id(the copy ranked here) -> the caller's player
+    pool = []
+    for x in candidates:
+        if x.lock == SHUT:
+            continue
+        copy = x._replace(lock="", points=x.points + (
+            _HELD_BONUS if x.lock == HELD else 0.0))
+        own[id(copy)] = x
+        pool.append(copy)
+    chosen = []
+    for _slot, copy in best_lineup(lg, pool).slots:
+        if copy is not None:
+            plain = own[id(copy)]._replace(lock="")
+            own[id(plain)] = own[id(copy)]
+            chosen.append(plain)
+    result = best_lineup(lg, chosen)
+    return result._replace(slots=[
+        (s, None if x is None else own[id(x)]) for s, x in result.slots])
 
 
 def _best_lineup_exact(lg, candidates):
@@ -226,6 +266,8 @@ def best_add_drop(lg, roster, addition):
 
     Returns `(drop, net)` - `drop` is the `Candidate` to release, or None
     when the roster is under `roster_size` and nobody need be released.
+    `(None, None)` means the add can't be made: the roster is full of players
+    whose games have started, and CBS drops none of those until next week.
 
     WHY THIS EXISTS: the DROP, not the number. `--waivers` ranked additions
     and never said who to release, but this league caps the roster at 13 and
@@ -271,6 +313,8 @@ def best_add_drop(lg, roster, addition):
         best_total = best_lineup(lg, list(roster) + [addition]).total
         best_drop = None
     for i, dropped in enumerate(roster):
+        if dropped.lock:
+            continue
         kept = list(roster[:i]) + list(roster[i + 1:]) + [addition]
         total = best_lineup(lg, kept).total
         if (best_total is None or total > best_total
@@ -278,4 +322,6 @@ def best_add_drop(lg, roster, addition):
                     and dropped.points < best_drop.points)):
             best_total = total
             best_drop = dropped
+    if best_total is None:
+        return None, None
     return best_drop, max(0.0, best_total - base)

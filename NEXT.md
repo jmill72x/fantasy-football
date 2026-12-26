@@ -28,13 +28,32 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1784` passed
+- full_suite: `1818` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## NO MOVES FOR PLAYERS WHO HAVE PLAYED 2026-12-26: built on `john/played-games-1226` (board 13979830)
+
+The Saturday 12-26 15:15 digest advised swapping two kickers who had both played on Friday.
+`sffl alert` now locks each player five minutes before his kickoff (CBS's rule) and gives the
+best lineup that can still be set. How it reads: `docs/operations/in-season-alerting.md`,
+"The digest says LOCKED".
+
+- **Where:** `gameday.read_locks` (dates from `--week1`, the page's week and its weekday),
+  `cbs_roster.parse_games`, `Candidate.lock` in `lineup.py`, `alert.Locked`.
+- **Checked** by replaying all 29 archived digests on old and new code. Lineup advice changed
+  only on Fri 12-25 16:45 and Sat 12-26. Pickups changed on 10-23 and 11-13 (a defense that
+  had played on Thursday, or whose slot was held by one), and on 12-25 all three
+  drops named a player whose game had started.
+- **Pickups are only half covered.** CBS's player pages have no kickoff, so a free agent's is
+  known only when one of Jeff's players is in the same game. The digest names the others. A
+  schedule for all 32 teams would close it.
+- **Not covered:** a claim that clears after the pickup's own game (offered Friday 16:45,
+  plays Friday night), and `sffl week` and `sffl lineup`, which still ignore kickoffs.
 
 ## ALERTS GO THROUGH JARVISOS 2026-12-21: built on `john/job-alert-1221` (board 3ca52078)
 
