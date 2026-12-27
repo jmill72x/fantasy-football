@@ -256,9 +256,9 @@ def test_a_name_collision_after_normalization_warns_instead_of_silently_dropping
     page can legitimately hold two similarly-named players."""
     proj = tmp_path / "collide.txt"
     proj.write_text(
-        "W (9/16) Collision Test RB • NYJ @TEN 16 13 36 5 49 "
+        "W (9/9) Collision Test RB • NYJ @TEN 16 13 36 5 49 "
         "9.7 41.1 4.2 0.4 1.3 0.7 8.3 11.9 0.1 0.3 1.63\n"
-        "W (9/16) Collision Test Jr. RB • NYJ @TEN 16 13 36 5 49 "
+        "W (9/9) Collision Test Jr. RB • NYJ @TEN 16 13 36 5 49 "
         "5.0 20.0 3.8 0.4 1.4 0.7 8.3 11.9 0.1 0.3 1.70\n"
     )
     r = roster_file(tmp_path, ["Collision Test"])
@@ -565,7 +565,7 @@ def test_a_tab_delimited_owned_row_is_classified_owned_through_the_cli(tmp_path,
     this pipeline now actually captures. `_avail_classifier` must pick
     `classify_avail_tab` for this file instead - this pins the WIRING.
 
-    TAB_PROJ has 100 rows: 22 are genuinely available ("W (9/16)") and 78
+    TAB_PROJ has 100 rows: 22 are genuinely available ("W (9/9)") and 78
     are owned by one of twelve sanitized team tokens. Rostering exactly one
     of the 78 (Puka Nacua) leaves 77 owned + 22 available among the rest.
     """

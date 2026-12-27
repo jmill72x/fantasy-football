@@ -325,3 +325,41 @@ def best_add_drop(lg, roster, addition):
     if best_total is None:
         return None, None
     return best_drop, max(0.0, best_total - base)
+
+
+# One ranked pickup. `net` is what he adds after `drop` is gone, or None when
+# nobody can be dropped; `gain` is what he would add with no drop at all.
+Add = namedtuple("Add", "net gain player drop")
+
+
+def add_order(add):
+    """Sorts `Add`s best first: by the number shown, then the better player."""
+    return (-(add.net or 0.0), -add.gain, -add.player.points, add.player.name)
+
+
+def rank_adds(lg, roster, additions, top):
+    """The best `top` of `additions` as `Add`s, best first.
+
+    Ranked by the gain AFTER the drop, the number a caller prints. While
+    everybody can still be dropped that is the gain itself (`best_add_drop`
+    says why). Once games have started the drop can cost something, and the
+    order can change (board 2b5f9864).
+    """
+    # Rounded: two sums of the same points in another order are not a gain.
+    order = sorted(((round(delta(lg, roster, x), 6), x) for x in additions),
+                   key=lambda t: (-t[0], -t[1].points, t[1].name))
+    found, zeros = [], 0
+    for gain, player in order:
+        # A drop never adds points, so `net` is at most `gain`: once `top`
+        # players do better than that, nobody further down can.
+        if len(found) >= top and (found[top - 1].net or 0.0) > gain:
+            break
+        if gain == 0:
+            zeros += 1
+            if zeros > top:
+                break
+        drop, net = best_add_drop(lg, roster, player)
+        found.append(Add(None if net is None else round(net, 6), gain, player,
+                         drop))
+        found.sort(key=add_order)
+    return found[:top]

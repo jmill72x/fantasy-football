@@ -20,6 +20,8 @@ site in August 2026 and replaced on 2026-10-19 with constructed copies:
   them (`sffl.capture._prefix_ids` anchors on a row's last non-blank line). The August page
   had them on the row line, the shape the capture's first version wrote, which is why no
   test saw roster rows with a game lose their ids. Same ids, same bytes, only moved.
+- **One date change (2026-12-26):** `W (9/16)` became `W (9/9)`. The pages were saved in
+  August for week 1, and 9/16 is week 2's Wednesday, which now means "too late for week 1".
 - **The real pages** are kept in the private data repo (`jmill72x/fantasy-football-data`,
   `2026/cbs/snapshot-2026-10-19/test-fixtures/`). `poc/measure_weekly_calibration.py`
   reads the real RB-WR-TE page from there by default.

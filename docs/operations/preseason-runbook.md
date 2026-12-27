@@ -84,7 +84,7 @@ Each one is a 2026 value in code or a script. **The first three warn when they'r
 |---|---|---|---|---|
 | League profile | `DEFAULT_LEAGUE`, `src/sffl/cli.py:32` | `leagues/sffl/2026.yaml` | Step 2: write `leagues/sffl/2027.yaml` and point the default at it | Yes: its `season:` against `--year`, or today's season |
 | Bye weeks | `DEFAULT_BYES`, `src/sffl/render/rows.py:21` | `leagues/nfl-byes-2026.yaml` | Step 3: write `leagues/nfl-byes-2027.yaml` with `season: 2027`; pass `--byes` or move the default | Yes: its `season:` against `--year` (`render`, `plan`) |
-| Alert week-1 date | `WEEK1` in `ops/run_alert.sh` (its `WEEK1=` line) | `2026-09-09` | Step 13 | Yes: against today's season (`sffl alert --week1`) |
+| Alert week-1 date | `WEEK1` in `ops/run_alert.sh` (its `WEEK1=` line), and `week1:` in the league profile | `2026-09-09` | Step 13, both together | Yes: against today's season (`sffl alert --week1`) |
 | TQB starter map | `DEFAULT_TQB_STARTERS`, `src/sffl/fit.py:25` | `identity/tqb-2025-starters.yaml` | Read only with `--prices`. Step 11 writes the 2027 map after the auction | Its own guard: `--prices` refuses a map whose `season:` isn't `--year` |
 | Market model | the `--market` flag | `market/2026.yaml` | Use it as is before the 2027 auction (step 7); fit `market/2027.yaml` after it (step 12) | Prints its `CROSS-SEASON apply` note, by design |
 | Calibration curves | `--curves` everywhere; `ops/run_alert.sh`'s `--curves` line | `calibration/2025.yaml` | Step 6 | No |
@@ -359,6 +359,8 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   (2026 used Wednesday 2026-09-09). The week number is computed from it; see
   `docs/operations/in-season-alerting.md`, "The week number". Until it's changed, every
   alert from 2027-03-01 opens with `!! STALE SEASON VALUES` and exits non-zero.
+- Set `week1:` in the league profile to the same date. Commands run by hand take it from
+  there, to tell which games have started; `tests/test_game_times.py` fails if they differ.
 - Change `--curves` (its `--curves calibration/` line) if step 6 changed the curves.
 - Refresh the CBS login if it has expired: `./.venv/bin/python ops/cbs_login.py`.
 - Rehearse with `ops/run_alert.sh tuesday --dry-run`. If CBS changed its pages, the

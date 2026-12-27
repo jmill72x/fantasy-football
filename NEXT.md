@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1818` passed
+- full_suite: `1886` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -49,11 +49,39 @@ best lineup that can still be set. How it reads: `docs/operations/in-season-aler
   only on Fri 12-25 16:45 and Sat 12-26. Pickups changed on 10-23 and 11-13 (a defense that
   had played on Thursday, or whose slot was held by one), and on 12-25 all three
   drops named a player whose game had started.
-- **Pickups are only half covered.** CBS's player pages have no kickoff, so a free agent's is
-  known only when one of Jeff's players is in the same game. The digest names the others. A
-  schedule for all 32 teams would close it.
-- **Not covered:** a claim that clears after the pickup's own game (offered Friday 16:45,
-  plays Friday night), and `sffl week` and `sffl lineup`, which still ignore kickoffs.
+
+### Pickups for all 32 teams, and unknown is never "not started": `john/game-times-1226`
+
+Off `a858568`, one staged step per board item.
+
+- **No schedule was needed (05240972).** CBS's own tag on a free agent (`W (12/30)`) is the
+  day he clears. Once his game comes before the next claims run, that is the Wednesday after
+  the week. So `gameday.Locks.in_time` offers him only when he clears this week, and before his
+  kickoff when that is known. It covers a player who has played and a claim that clears too
+  late, for every team. Checked on 29 archived days: right on all 23,303 rows of teams whose
+  kickoff was known.
+- **Unknown stays put.** With no readable kickoff a player is neither moved nor dropped. When
+  nothing can be told the digest suggests no moves or pickups, says why, and still goes out.
+- **`sffl week` and `sffl lineup` follow the same rules (9ae5fd76).** `week` reads the
+  kickoffs off the team page the last alert saved (`--team-page`), says when that was, and
+  suggests nothing without one once the week has begun. `lineup` reads the live page and
+  refuses when it shows another week, has no readable kickoff, or lists other players than
+  CBS's lineup form. It still needs `--confirm` and a person at a terminal.
+- **Not seen yet:** CBS's lineup form during a game. `lineup` was run only on made-up pages.
+  `sffl claim` is unchanged: it can only drop a player CBS's own claim page offers.
+- **Ultron's three points (2b5f9864).** A locked starter who is out reads `Name [Out]` in the
+  LOCKED line. Pickups are ranked by the gain after the drop (`lineup.rank_adds`, digest and
+  `week`), and an empty list says when nobody could be dropped. CBS keeps a game's kickoff
+  line while it is played (pages of 11-27 and 12-25), so a live game locks its players.
+- **January:** nobody has seen which year CBS's page header prints then, so 2026 and 2027 both
+  count. Check it on the first page saved in January 2027.
+- **`week1` is in the league file too**, for a run by hand. A test compares it with `WEEK1` in
+  `ops/run_alert.sh`: change both for 2027.
+- **Checked** by replaying every archived digest: lineup advice is the same on all of them.
+  One pickup changed, on Friday 11-20: a defense that had played on Thursday.
+- **If CBS ever drops the tag's date**, the pickups are named as unchecked, not offered. The
+  fallback would be nflverse's schedule file, from the host of the injury report; a job may
+  not fetch it without Jeff's OK.
 
 ## ALERTS GO THROUGH JARVISOS 2026-12-21: built on `john/job-alert-1221` (board 3ca52078)
 

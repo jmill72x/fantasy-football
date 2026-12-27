@@ -1275,7 +1275,7 @@ def test_the_tuesday_waiver_block_never_reports_a_python_error(alert_env, capsys
     `_cmd_week` was referenced from `_cmd_alert`, and both times the whole
     suite stayed green because nothing executed the block.
 
-    The fixture pool carries real free agents ("W (9/16)" rows), so this
+    The fixture pool carries real free agents ("W (9/9)" rows), so this
     reaches the ranking code rather than dying at the capture.
     """
     rc, out = alert_env.run(capsys, "--kind", "tuesday")

@@ -23,9 +23,12 @@ Times are the Mac's own, which is Eastern, like CBS's.
 LOCKS (board 13979830). The same kickoffs say who can't be moved any more:
 CBS locks a player five minutes before his own game, and one whose team has
 played stays locked, for the lineup and for adds and drops, until the week is
-over (the league's /rules page). `read_locks` works that out per NFL team, so a
-rostered player's kickoff also covers a free agent on his team or the opponent.
-A team with nobody of Jeff's in its game is unknown, never guessed.
+over (the league's /rules page). `read_locks` works that out per NFL team.
+
+PICKUPS (board 05240972). A free agent is worth a claim only if he clears
+before his own game. The team page can't say that for a game Jeff has nobody
+in, but CBS's own tag on the player does, for all 32 teams: `Locks.in_time`.
+What neither can say is unknown, and unknown is never "not started".
 """
 
 import datetime
@@ -66,27 +69,81 @@ LOCK = datetime.timedelta(minutes=5)
 BYE = "BYE"
 
 
-class Locks(namedtuple("Locks", "times now begun problem")):
+_CLEARS = re.compile(r"^W \((\d{1,2})/(\d{1,2})\)$")
+
+
+def clear_date(tag, today):
+    """The day a free agent clears waivers, from CBS's own tag ("W (12/30)").
+
+    None when the tag has no readable date, or one that isn't after `today`: a
+    page from before the last claims run says nothing about the next one. The
+    tag has no year; the one nearest to `today` is meant.
+    """
+    m = _CLEARS.match(tag.strip())
+    if not m:
+        return None
+    try:
+        days = [datetime.date(today.year + n, int(m.group(1)), int(m.group(2)))
+                for n in (-1, 0, 1)]
+    except ValueError:
+        return None
+    day = min(days, key=lambda d: abs((d - today).days))
+    return day if day > today else None
+
+
+class Locks(namedtuple("Locks", "times now start problem")):
     """Which NFL teams' players are locked at `now`.
 
     `times` is {team: its kickoff as a datetime, or BYE}; a team that is not
-    in it is unknown. `begun` is False before the week's Wednesday, when
-    nobody can be locked. `problem` is why nothing at all could be told, or
-    None.
+    in it is unknown. `start` is the week's Wednesday, or None when the week
+    has no date; before it nobody can be locked. `problem` is why no kickoff at
+    all could be told, or None.
     """
 
     __slots__ = ()
 
+    @property
+    def begun(self):
+        """False only when it is certain that no game has been played."""
+        return self.start is None or self.now >= self.start
+
     def locked(self, team):
         """True, False, or None for "can't tell"."""
-        if self.problem:
-            return None
         if not self.begun:
             return False
         at = self.times.get(team)
-        if at is None:
+        if self.problem or at is None:
             return None
         return at != BYE and self.now >= at - LOCK
+
+    def in_time(self, team, tag):
+        """Can a free agent on `team` still play for Jeff this week? True,
+        False, or None for "can't tell". `tag` is CBS's availability cell.
+
+        CBS holds a claim until after the player's game, and its tag says so:
+        once his game comes before the next claims run, he clears on the
+        Wednesday after the week. (On the 29 days archived by 2026-12-26 that
+        held for all 23,303 rows of teams whose kickoff was known.) So the tag
+        covers all 32 teams, where the team page has only the games Jeff has a
+        player in.
+        """
+        locked = self.locked(team)
+        if locked or self.start is None:
+            return False if locked else None
+        clears = clear_date(tag, self.now.date())
+        if clears is None:
+            if not self.begun:
+                return True
+            return True if locked is False and tag.strip() == "FA" else None
+        at = self.times.get(team)
+        return (clears < (self.start + datetime.timedelta(weeks=1)).date()
+                and (at in (None, BYE) or clears <= at.date()))
+
+
+def shows(shown, season, week, now):
+    """Is `shown`, a team page's own (year, week), that week of that season?
+    Nobody has seen the year it prints in January, so either one will do."""
+    return shown in ((season, week), (now.year, week))
 
 
 def read_locks(games, shown, week, season, week1, now):
@@ -97,24 +154,22 @@ def read_locks(games, shown, week, season, week1, now):
     one the digest is for. The page prints weekdays only, so the dates come from
     `week1`, the season's week-1 date, and never from when the page was saved.
     """
-    problem = None
     if week1 is None:
-        problem = "this run was not given the season's week-1 date"
-    elif week1.year != season:
-        problem = "the week-1 date is from another season"
-    elif shown is None:
-        problem = "the team page doesn't say which week it shows"
-    elif shown != (season, week):
-        problem = ("the team page shows week %d of %d, not week %d"
-                   % (shown[1], shown[0], week))
-    if problem:
-        return Locks({}, now, False, problem)
+        return Locks({}, now, None, "the season's week-1 date is missing")
+    if week1.year != season:
+        return Locks({}, now, None, "the week-1 date is from another season")
 
     # An NFL week runs Wednesday to Tuesday.
     start = datetime.datetime.combine(
         week1 - datetime.timedelta(days=(week1.weekday() - WED) % 7)
         + datetime.timedelta(weeks=week - 1), datetime.time())
-    times, unsure = {}, set()
+    times, unsure, problem = {}, set(), None
+    if not shows(shown, season, week, now):
+        games = []                      # another week's kickoffs
+        problem = ("the team page doesn't say which week it shows"
+                   if shown is None else
+                   "the team page shows week %d of %d, not week %d"
+                   % (shown[1], shown[0], week))
     for team, opponent, kickoff in games:
         if opponent == BYE:
             found = {team: BYE}
@@ -130,10 +185,10 @@ def read_locks(games, shown, week, season, week1, now):
                 unsure.add(key)
     for key in unsure:                  # two rows disagree: not a fact
         del times[key]
-    begun = now >= start
-    if begun and not times:
+    if not times and not problem:
         problem = "no kickoff time could be read on the team page"
-    return Locks(times, now, begun, problem)
+    # On Tuesday the page still shows last week, and no kickoff is needed.
+    return Locks(times, now, start, problem if now >= start else None)
 
 
 def digest_time(day_name):

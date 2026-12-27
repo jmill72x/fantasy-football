@@ -2,6 +2,7 @@
 # Every band is [low, high, points], inclusive both ends. Outside all bands = 0.
 name: STRIPES FANTASY FOOTBALL LEAGUE
 season: 2026
+week1: 2026-09-09            # the Wednesday of NFL week 1; the same date as WEEK1 in ops/run_alert.sh
 trade_deadline: 2026-12-10   # CBS's /rules page; the last day the digest looks for trades
 last_week: 17                # CBS's /rules page: the playoffs are weeks 15 to 17
 teams: 12

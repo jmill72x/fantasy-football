@@ -397,21 +397,38 @@ reserve can't come in, and neither is a drop. `BEST LINEUP YOU CAN STILL SET` is
 left; locked players are marked, and their points are still CBS's projection, not the result.
 
 Kickoffs come from the team page this run saved. It prints weekdays only, so the date comes
-from `--week1` and the page's own week, on Eastern time whatever the Mac's zone. A player on a
-bye never locks. On a Tuesday the page shows the coming week and nobody is locked.
+from `--week1` (or `week1` in the league file) and the page's own week, on Eastern time
+whatever the Mac's zone. A player on a bye never locks. On a Tuesday the coming week hasn't
+begun, so nobody is locked and no kickoff is needed.
 
-When it can't tell, it advises as if nothing had started, says so and still goes out with the
-same exit code:
+**Pickups** go by CBS's own tag on each free agent, `W (12/30)`: the day he clears. When his
+game comes before the next claims run, CBS puts that on the Wednesday after the week. So the
+digest offers only those who clear this week, before their own game. That covers all 32 teams,
+also the games with none of Jeff's players in them, and claims that would clear too late.
 
-- `Couldn't tell which games have started (<why>)`: no `--week1`, or the page shows another
-  week, or no kickoff on it could be read. The last one means CBS changed the page: see
-  `cbs_roster.parse_games`.
-- `Couldn't read the kickoff for <player>`: only his line was unreadable.
-- `Kickoff not known for <pickup>`: a free agent's kickoff is known only when one of Jeff's
-  players is in the same game, because CBS's player pages don't print it.
+What it can't tell is never taken as "not started". The digest still goes out, with the same
+exit code:
+
+- `Couldn't tell which games have started (<why>), so no moves or pickups are suggested`: the
+  page shows another week, no kickoff on it could be read, or the week-1 date is missing.
+  `BEST LINEUP IF NO GAME HAS STARTED` is then only that. No readable kickoff at all means CBS
+  changed the page: see `cbs_roster.parse_games`.
+- `Couldn't read the kickoff for <player>`: only his line, and no teammate or opponent on the
+  roster gives it. He stays where he is, marked `kickoff not known`.
+- `Left out, as CBS didn't say if he clears in time: <pickup>`: his tag has no date, or an old
+  one. Everybody named there means CBS changed the tag: see `gameday.clear_date`.
+
+**By hand**, `sffl week` and `sffl lineup` follow the same rules. `week` takes the kickoffs from
+`data/captures/roster.txt`, the page the last alert saved (`--team-page` names another), and
+prints when that was: a game the NFL moved since isn't seen. `lineup` reads the page live, and
+refuses if that shows another week than `--week` or no kickoff can be read.
 
 A locked starter who is out doesn't make a Friday critical or change the lock screen's title:
-nothing can be done about him.
+nothing can be done about him. The LOCKED line shows him as `Name [Out]`. If his game was
+postponed and CBS still prints the old time, that is where it shows: check him on CBS.
+
+`WAIVER TARGETS: none. The players you could drop for one have already played, or are worth
+more.` means a pickup would help, but nobody can be dropped for him at a profit.
 
 ## Where the injury news comes from
 

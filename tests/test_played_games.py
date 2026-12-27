@@ -55,6 +55,17 @@ def _page(env, week=1, year=2026, **times):
     return str(path)
 
 
+def _clears(env, date):
+    """The committed projections pages, with free agents clearing on `date`."""
+    for group, name in (("RB-WR-TE", "tab_rbwrte"), ("TQB", "tqb"),
+                        ("K", "k"), ("DST", "dst")):
+        with open("tests/fixtures/cbs_weekly_%s.txt" % name) as fh:
+            text = fh.read()
+        path = env.tmp / (group + "-clears.txt")
+        path.write_text(text.replace("W (9/9)", "W (%s)" % date))
+        env.set_projections(path, group)
+
+
 @pytest.fixture
 def digest(alert_env, capsys, monkeypatch):
     """run(now, *flags, kind=..., page_week=..., **kickoffs) -> the text."""
@@ -115,7 +126,6 @@ def test_a_tuesday_digest_is_about_a_week_with_no_game_played(digest):
     out = digest("2026-09-15 16:45", kind="tuesday", page_week=2)
     assert SWAP in out
     assert "LOCKED" not in out and "Couldn't" not in out
-    assert "Kickoff not known" not in out
 
 
 def test_a_player_on_a_bye_can_still_be_moved():
@@ -127,11 +137,11 @@ def test_a_player_on_a_bye_can_still_be_moved():
 # --- when it can't tell -----------------------------------------------------
 
 @pytest.mark.parametrize("line", [None, "TBD", "Fri 1:00pm PDT", "Final 24-10"])
-def test_one_unreadable_kickoff_is_named_and_changes_nothing(digest, line):
+def test_one_unreadable_kickoff_is_named_and_he_is_not_moved(digest, line):
     out = digest(SATURDAY, Rico_Dowdle=line)
-    assert ("Couldn't read the kickoff for Rico Dowdle. Check on CBS before "
-            "you move them.\n" in out)
-    assert SWAP in out
+    assert ("Couldn't read the kickoff for Rico Dowdle, so no move is "
+            "suggested. Check on CBS.\n" in out)
+    assert SWAP not in out
     assert "Patriots (starting)" in out         # the others are still locked
 
 
@@ -141,23 +151,31 @@ def test_one_unreadable_kickoff_is_named_and_changes_nothing(digest, line):
 ])
 def test_a_page_of_another_week_locks_nobody_and_says_so(digest, kw, why):
     out = digest(SATURDAY, Rico_Dowdle="Fri 1:00pm EDT", **kw)
-    assert ("Couldn't tell which games have started (%s). Check on CBS before "
-            "you move anyone.\n" % why) in out
-    assert SWAP in out and "LOCKED" not in out
+    assert "Couldn't tell which games have started (%s), so no moves" % why in out
+    assert SWAP not in out and "LOCKED" not in out
 
 
-def test_a_run_without_the_week1_date_says_it_could_not_tell(
+def test_a_run_without_the_week1_date_takes_it_from_the_league_file(
         alert_env, capsys, monkeypatch):
     monkeypatch.setattr("sffl.cli._eastern_now", lambda: _at(SATURDAY))
     _code, out = alert_env.run(capsys)
-    assert "Couldn't tell which games have started (this run was not" in out
-    assert SWAP in out
+    assert "LOCKED, can't be moved: Patriots (starting)" in out
+
+    def without(path):
+        lg = load_league(path)
+        lg.week1 = None
+        return lg
+    monkeypatch.setattr("sffl.league.load_league", without)
+    _code, out = alert_env.run(capsys)
+    assert ("started (the season's week-1 date is missing), so no moves"
+            in out)
+    assert SWAP not in out
 
 
 @pytest.mark.parametrize("broken", ["sffl.cbs_roster.parse_games",
                                     "sffl.gameday.read_locks",
                                     "sffl.cli._eastern_now"])
-def test_a_crash_in_the_lock_code_costs_one_line(digest, monkeypatch, broken):
+def test_a_crash_in_the_lock_code_costs_the_moves(digest, monkeypatch, broken):
     def crash(*_a, **_k):
         raise KeyError("x")
     good = digest(SATURDAY)
@@ -170,7 +188,8 @@ def test_a_crash_in_the_lock_code_costs_one_line(digest, monkeypatch, broken):
     assert code == 0
     out = env.job_calls[-1]["body"]
     assert "LOCKED" in good and "LOCKED" not in out
-    assert "(reading the kickoffs failed: KeyError)" in out and SWAP in out
+    assert "(reading the kickoffs failed: KeyError), so no moves" in out
+    assert "BEST LINEUP IF NO GAME HAS STARTED" in out and SWAP not in out
 
 
 def test_no_kickoff_at_all_is_one_line_not_thirteen_names():
@@ -185,10 +204,9 @@ def test_no_kickoff_at_all_is_one_line_not_thirteen_names():
 def test_a_pickup_whose_game_has_started_is_not_offered(digest):
     # Harold Fannin's Browns play the Jaguars; nobody on this team does.
     friday = "2026-09-11 16:45"
+    _clears(digest.env, "9/12")
     out = _block(digest(friday, kind="friday"), "WAIVER TARGETS")
     assert "ADD  Harold Fannin Jr." in out
-    assert re.search(r"Kickoff not known for .*Harold Fannin Jr\..*: check on "
-                     r"CBS", out)
     # The same week with one of Jeff's players in that game, on Thursday.
     path = _page(digest.env, Rico_Dowdle="Thurs 8:15pm EDT")
     text = open(path).read()
@@ -207,6 +225,7 @@ def test_a_pickup_whose_game_has_started_is_not_offered(digest):
 def test_a_locked_starter_nobody_scored_still_holds_his_place(digest):
     # The fixture pages have no projection for the Patriots, so the digest
     # wanted another defense for a slot CBS will not open.
+    _clears(digest.env, "9/11")
     before = digest("2026-09-09 11:45", kind="friday")
     after = digest("2026-09-10 16:45", kind="friday")
     assert "ADD  Dolphins" in before and "ADD  Dolphins" not in after

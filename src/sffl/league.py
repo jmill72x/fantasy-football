@@ -12,6 +12,7 @@ class LeagueProfile(object):
         self.raw = raw
         self.name = raw["name"]
         self.season = int(raw["season"])
+        self.week1 = raw.get("week1")   # the Wednesday of NFL week 1, or None
         self.trade_deadline = raw.get("trade_deadline")   # a date, or None
         self.last_week = raw.get("last_week")   # the final's week, or None
         self.teams = int(raw["teams"])

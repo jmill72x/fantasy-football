@@ -228,8 +228,8 @@ _ROW_START = re.compile(r"^\t%s\t" % _POS_LIST)
 # How many lines below an id-less row line its own id may sit. The live
 # shape needs two (the kickoff time, then the stats line, measured on every
 # saved roster page of 2026-10-19 to 10-24); the third is room for a
-# game-time cell that renders on two lines (a game in progress has never been
-# captured). The row-start, row-bullet and end-of-table stops below are what
+# game-time cell that renders on two lines (none has been seen, a game in
+# progress included: see `parse_games`). The row-start, row-bullet and end-of-table stops below are what
 # keep an id on its own row; this bound keeps the search short. 4 until
 # 2026-11-11, when Ultron's review (board 732f74ba) showed it reaching the
 # next row's line across a blank.
@@ -640,8 +640,9 @@ def parse_lineup_rows(path):
 def parse_games(path):
     """{(name, slot, team): (opponent, Kickoff or None)} for every player row.
 
-    The kickoff sits on a line of its own below the row, and stays there once
-    the game has started. It is None on a bye (opponent "BYE") and when that
+    The kickoff sits on a line of its own below the row, and stays there while
+    the game is played and after it (seen on the pages saved at 16:45 on
+    2026-11-27 and 12-25, each during a game). It is None on a bye (opponent "BYE") and when that
     line is missing or unreadable; the search stops where the next row starts,
     so it is never a neighbour's. Raw page text, like `RosterRow`.
     """

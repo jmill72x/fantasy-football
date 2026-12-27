@@ -121,11 +121,11 @@ BoardRow = namedtuple("BoardRow", "name pos team points status why on_bye")
 # The rostered players whose game has started, so CBS moves none of them
 # (`sffl.gameday.read_locks`). `keys` is a set of (name, pos, team), under the
 # roster page's and the projections page's spelling both. `starters` and
-# `bench` are the names to print; `unknown` those whose kickoff could not be
-# read, and `problem` why nobody's could. Both of those are treated as not
-# started, and said.
-Locked = namedtuple("Locked", "keys starters bench unknown problem",
-                    defaults=(frozenset(), (), (), (), None))
+# `bench` are the names to print. `unsure` and `unknown` are the keys and names
+# of those whose kickoff could not be read: they stay where they are too.
+# `problem` is why nobody's could be, and then no move is suggested at all.
+Locked = namedtuple("Locked", "keys starters bench unsure unknown problem",
+                    defaults=(frozenset(), (), (), frozenset(), (), None))
 
 # Past this many days, the roster file's age is called out as a problem rather
 # than merely stated. Visible staleness beats invisible staleness.
@@ -238,12 +238,11 @@ def _norm(key):
 
 def _locked_lines(locked):
     """Who can't be moved any more, in one line, and what could not be told."""
-    if locked is None:
-        return []
     lines = []
     if locked.problem:
-        lines.append("Couldn't tell which games have started (%s). Check on "
-                     "CBS before you move anyone." % locked.problem)
+        lines.append("Couldn't tell which games have started (%s), so no moves "
+                     "or pickups are suggested. Check on CBS before you move "
+                     "anyone." % locked.problem)
     if locked.starters or locked.bench:
         who = ["%s (%s)" % (", ".join(names), where) for names, where in
                ((locked.starters, "starting"), (locked.bench, "bench"))
@@ -251,8 +250,8 @@ def _locked_lines(locked):
         lines.append("LOCKED, can't be moved: %s. Their points are still "
                      "projections." % "; ".join(who))
     if locked.unknown:
-        lines.append("Couldn't read the kickoff for %s. Check on CBS before "
-                     "you move them." % ", ".join(locked.unknown))
+        lines.append("Couldn't read the kickoff for %s, so no move is "
+                     "suggested. Check on CBS." % ", ".join(locked.unknown))
     return lines + [""] if lines else []
 
 
@@ -507,8 +506,8 @@ def _start_sit_diff(lineup_result, current_starters, sidelined, unevaluated,
                     locked_keys=()):
     """(start, sit) display names: optimal lineup vs the CBS current one.
 
-    `locked_keys` (`Locked.keys`) are on neither side: their games have
-    started, so CBS moves none of them.
+    `locked_keys` (`Locked.keys` and `unsure`) are on neither side: their games
+    have started, or may have, so CBS may move none of them.
 
     `current_starters` is a list of `(name, pos, team)` triples, NOT bare
     names - see `compose`'s docstring for why. Compared on
@@ -579,7 +578,7 @@ def _start_sit_diff(lineup_result, current_starters, sidelined, unevaluated,
     return start, sit
 
 
-def _bench_block(roster_board, lineup_result, locked_keys=frozenset()):
+def _bench_block(roster_board, lineup_result, marks):
     """The rostered players the optimal lineup did NOT start, with their points.
 
     Keyed on `(normalize_name, pos, team)` - the same triple
@@ -594,6 +593,8 @@ def _bench_block(roster_board, lineup_result, locked_keys=frozenset()):
     sort last under their own reason rather than being dropped: a player the
     pipeline could not score is exactly the one worth eyeballing manually,
     and silently omitting him is how a roster of thirteen renders as twelve.
+
+    `marks` is {key: "locked" or "kickoff not known"}.
     """
     started = set()
     for _slot, pick in lineup_result.slots:
@@ -618,8 +619,9 @@ def _bench_block(roster_board, lineup_result, locked_keys=frozenset()):
             # A bye is a real 0.00, not a missing projection. Saying so stops
             # the reader diagnosing a data problem that is not there.
             note = "  BYE" + note
-        if _norm((r.name, r.pos, r.team)) in locked_keys:
-            note = "  locked" + note
+        mark = marks.get(_norm((r.name, r.pos, r.team)))
+        if mark:
+            note = "  " + mark + note
         out.append("  %-6s %-20s %6.2f%s" % (r.pos or "?", r.name, r.points, note))
     for r in unscored:
         why = _BENCH_REASONS.get(r.why, r.why or "not scored")
@@ -644,6 +646,20 @@ def _avail_tag(avail):
     return ""
 
 
+# Said when a pickup would help and there is nobody to drop for him; two lines.
+NOBODY_TO_DROP = ("The players you could drop for one have",
+                  "already played, or are worth more.")
+
+
+def _unchecked_lines(names):
+    """The pickups left out because nothing said if they clear in time."""
+    if not names:
+        return []
+    return ["  Left out, as CBS didn't say if %s in time: %s"
+            % ("he clears" if len(names) == 1 else "they clear",
+               ", ".join(names[:3]) + (" and more" if names[3:] else ""))]
+
+
 def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             capture_error=None, current_starters=None,
             unevaluated_starters=None, injury_error=None,
@@ -656,7 +672,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             official_week=None, official_week_played=False,
             official_week_earlier=False, roster_unreadable=False,
             starters_set=None, signed_out=False, game_day=None,
-            locked=None):
+            locked=None, waiver_unchecked=(), waiver_blocked=False):
     """The full digest text for one run.
 
     `kind` is "friday" or "sunday". `sidelined` is a list of (name, status)
@@ -736,8 +752,10 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
 
     `locked` is a `Locked`: who can't be moved because his game has started.
     `lineup_result` must already respect it (`lineup.Candidate.lock`); this
-    names the players, marks them and keeps them out of START/SIT. `None` means
-    the caller did not look, and renders nothing.
+    names the players, marks them and keeps them out of START/SIT. With a
+    `problem` there is no START/SIT at all, and the lineup is headed as one
+    that supposes no game has started. `None` means the caller did not look,
+    and renders nothing.
 
     `roster_board` is EVERY rostered player as a `BoardRow` - all thirteen,
     not the eight the optimizer started. The optimizer has always CONSIDERED
@@ -775,6 +793,9 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
     Jeff already owned, on the one day of the week when the question is who
     to ADD. `gain` is marginal lineup points, not raw projection - see
     `sffl.trade` for why the distinction decides whether a move is real.
+    `waiver_unchecked` names those left out of it because nothing said whether
+    they clear before their game (`gameday.Locks.in_time`). `waiver_blocked`
+    means somebody would help, but nobody can be dropped for him at a profit.
 
     `next_bye` is [(name, pos)] going on bye NEXT week, and
     `next_week_holes` the lineup slots that would have NO rostered
@@ -849,15 +870,19 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
 
     lines.append(_roster_age_line(roster_age_days))
     lines.append("")
-    locked_keys = frozenset(_norm(k) for k in locked.keys) if locked else ()
+    locked = locked or Locked()
+    # {key: what to say about him} for everyone who stays where he is.
+    marks = dict((_norm(k), "kickoff not known") for k in locked.unsure)
+    marks.update((_norm(k), "locked") for k in locked.keys)
     lines.extend(_open_slot_lines(
         starters_set,
-        bench_locked=bool(locked_keys) and starters_set is not None
+        bench_locked=bool(marks) and starters_set is not None
+        and not locked.unsure
         and sum(1 for _slot, pick in lineup_result.slots
                 if pick is not None) <= starters_set[0]
         # An unscored player is not in the best lineup, and might fill it.
         and not any(r.points is None
-                    and _norm((r.name, r.pos, r.team)) not in locked_keys
+                    and _norm((r.name, r.pos, r.team)) not in marks
                     for r in roster_board or [])))
 
     # AHEAD of the lineup and the news, because both are built ON these
@@ -907,9 +932,9 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                 "the wrong one." % (why, sorted(_UNEVALUATED_REASONS)))
 
     lines.extend(_locked_lines(locked))
-    if current_starters is not None:
+    if current_starters is not None and not locked.problem:
         start, sit = _start_sit_diff(lineup_result, current_starters,
-                                     sidelined, unevaluated, locked_keys)
+                                     sidelined, unevaluated, marks)
         lines.append("START / SIT vs your current CBS lineup:")
         if start or sit:
             lines.append("  START           SIT")
@@ -923,7 +948,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             # comparison that did not happen for part of the lineup.
             lines.append("  no changes to make among the players that could "
                          "be evaluated (see below).")
-        elif locked_keys:
+        elif marks:
             lines.append("  no changes to make - this is the best lineup you "
                          "can still set.")
         else:
@@ -1064,14 +1089,18 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append("         DROP %s" % (drop or "(open roster spot)"))
         lines.append("  +N is what he adds to YOUR optimal lineup, not his")
         lines.append("  raw projection. DROP is the cheapest release today.")
-        unsure = [t[0] for t in waiver_targets if len(t) > 6 and t[6]]
-        if unsure:
-            lines.append("  Kickoff not known for %s: check on CBS that his "
-                         "game hasn't started." % " or ".join(unsure))
+        lines.extend(_unchecked_lines(waiver_unchecked))
         lines.append("")
     elif waiver_targets == []:
-        lines.append("WAIVER TARGETS: no free agent would improve this")
-        lines.append("  week's lineup.")
+        if waiver_blocked:
+            lines.append("WAIVER TARGETS: none. " + NOBODY_TO_DROP[0])
+            lines.append("  " + NOBODY_TO_DROP[1])
+        elif waiver_unchecked:
+            lines.append("WAIVER TARGETS: none that could be checked.")
+        else:
+            lines.append("WAIVER TARGETS: no free agent would improve this")
+            lines.append("  week's lineup and clear before his game.")
+        lines.extend(_unchecked_lines(waiver_unchecked))
         lines.append("")
 
     if next_week_holes:
@@ -1093,7 +1122,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("!! ON BYE BUT STILL IN YOUR LINEUP - these score ZERO:")
         for name, pos in starters_on_bye:
             lines.append("     %-22s %s" % (name, pos))
-        if locked_keys:
+        if marks:
             lines.append("   They are started because nobody better on your")
             lines.append("   roster can still be moved into that slot.")
         else:
@@ -1124,7 +1153,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("")
 
     lines.append("BEST LINEUP%s (%.2f pts, this league's scoring):"
-                 % (" YOU CAN STILL SET" if locked_keys else "",
+                 % (" IF NO GAME HAS STARTED" if locked.problem else
+                    " YOU CAN STILL SET" if marks else "",
                     lineup_result.total))
     status_of = dict((_norm((r.name, r.pos, r.team)), r)
                      for r in roster_board or [])
@@ -1137,11 +1167,11 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                 bye = "   BYE"
             points = "%.2f" % pick.points
             key = _norm((pick.name, pick.pos, pick.team))
-            if key in locked_keys:
+            if key in marks:
                 # He is in the lineup because CBS holds him there, so he may
                 # be out, or never have been scored.
                 row = status_of.get(key)
-                bye = "   locked"
+                bye = "   " + marks[key]
                 if row is not None and row.points is None:
                     points = "--"
                 if row is not None and row.status:
@@ -1150,6 +1180,6 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
 
     if roster_board is not None:
         lines.append("")
-        lines.extend(_bench_block(roster_board, lineup_result, locked_keys))
+        lines.extend(_bench_block(roster_board, lineup_result, marks))
 
     return "\n".join(lines)

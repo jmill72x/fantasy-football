@@ -30,6 +30,7 @@ WHAT CBS ACTUALLY DOES, measured live 2026-09-01:
 
 import re
 
+from sffl.capture import _capture_page_text
 from sffl.lineup_write import LineupSlot, verify_applied
 
 LEAGUE_BASE = "https://stripesfantasyfootballleague.football.cbssports.com"
@@ -69,6 +70,15 @@ class LineupWriteError(Exception):
 def _read_rows(page):
     return [LineupSlot(r["player_id"], r["name"], r["pos"], r["starting"])
             for r in page.evaluate(_READ_ROWS_JS)]
+
+
+def read_team_page(page):
+    """The team page's text as it is now, the way `sffl.capture` saves it: the
+    kickoffs and the week. Changes nothing. Read before `open_edit_mode`, which
+    loads the page again and says so when CBS shows its login form."""
+    page.goto(TEAM_URL, wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(5000)
+    return _capture_page_text(page)
 
 
 def open_edit_mode(page):
