@@ -464,6 +464,33 @@ relies on these alone.
   site still serves the per-player game logs as a cross-check.
 - Archive, verify both copies, and add the season to the private data repo
   (`jmill72x/fantasy-football-data`).
+- **The season on one page, on the Wednesday after the last STRIPES week** (2027-01-06 for
+  2026), once Tuesday's 16:45 job has collected that week's results. From the main
+  checkout, because it reads `logs/`:
+  ```bash
+  PYTHONPATH=src ./.venv/bin/python -m sffl.cli season-page \
+    --league leagues/sffl/2026.yaml --finish "<where he finished>"
+  ```
+  - It writes `season-2026.md` into `~/.local/state/jarvis/reports/` (`--out` changes the
+    folder). **The page is private:** never commit it or publish it, as an Artifact either.
+  - Jeff says where he finished: no saved page has CBS's standings.
+  - **When Jeff says what he started in a week,** his word replaces what the pages suggest.
+    It goes in `~/.local/state/jarvis/reports/season-2026-answers.yaml` (`--answers` names
+    another file), all the starters of that week, and the page says the week is from him:
+    ```yaml
+    season: 2026
+    weeks:
+      3:
+        - Example Team QB        # a Team QB
+        - First Player           # as CBS spells him
+        - Example defense        # a defense
+    ```
+    Take it from CBS's matchup page if he can. A name that was not on that week's team, or a
+    wrong number of starters, stops the command. The file is private, like the page.
+  - Read its "Missing" section first (the command prints it too). It should name weeks 2 and 15 (no Sunday digest) and
+    nothing else. If week 17 is there too, the Tuesday job did not collect it.
+  - Run it again after sweep 1, for the late stat corrections.
+  - For another season, `season_page.UNDATED` needs no entry: every digest is dated now.
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
 - Switch the jobs off on two days, the first before the sweeps: the next section.
 

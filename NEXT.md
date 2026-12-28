@@ -28,13 +28,41 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1886` passed
+- full_suite: `1961` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## THE SEASON ON ONE PAGE 2026-12-28: built on `john/season-page-1228` (board 335a05a2)
+
+`sffl season-page` (`src/sffl/season_page.py`) writes Jeff's season into a private Markdown
+file from what is already stored. The step for 2027-01-06 is in the runbook's "End of season".
+The page holds league results: it stays out of this repo, and so do its figures.
+
+- **What it reads:** the results pages and team pages in the archive, the auction prices, and
+  the digests in the main checkout's `logs/`. No projections, no vendor file, no network.
+- **Who was on the team in a week** comes from that week's team page, then its last game-day
+  digest, then the Tuesday after (saved before Wednesday's claims).
+- **What the digest advised** is the digest's own START / SIT table. The lineup Jeff had is
+  the digest's best lineup with those moves undone.
+- **A move he made after the Sunday digest can't be seen directly.** One that is in place on
+  Tuesday's page is listed apart and not counted. So is one where the next page has both
+  players in the lineup, one whose player had started, and one with no saved kickoff time
+  (weeks 1 to 5 have no team page).
+- **Jeff's word settles a week.** A private answers file holds the lineups he gave (runbook).
+- **Several digests in a week:** each player follows the latest one before his kickoff, so
+  nobody's points count twice (`Season._moves`).
+- **`--out` refuses any folder in a git repo** except `data/weekly/`, for `gamelogs` too.
+- **The early digests carry no date** (before 10-20). `UNDATED` holds their weeks, found by
+  scoring the archived projections of weeks 1 to 7 against the points each digest printed.
+  A log with another number of undated digests uses none of them.
+- **Missing for good:** a game-day digest for weeks 2 and 15, and CBS's standings, so where
+  he finished is typed in with `--finish`.
+- **Not built:** the plan's line in the Overview file. It would change what the live alert
+  jobs write, and Jarvis names the page in Chat anyway.
 
 ## NO MOVES FOR PLAYERS WHO HAVE PLAYED 2026-12-26: built on `john/played-games-1226` (board 13979830)
 

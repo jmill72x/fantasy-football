@@ -30,6 +30,12 @@ __pycache__/
 # Weekly stat lines collected from CBS
 data/weekly
 
+# The season page (sffl season-page) and Jeff's answers for it hold league
+# results. They belong outside the repo; this is for a mistyped --out.
+season-[0-9]*.md
+season-[0-9]*.md.new
+season-[0-9]*-answers.yaml
+
 # Subagent-driven-development scratch workspace
 .superpowers
 

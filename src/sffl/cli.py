@@ -194,22 +194,31 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 
 
 def _private_out_dir(out):
-    """Refuse a game-log folder the public repo could track.
+    """Refuse a folder that a git repo could track.
 
-    Game logs are CBS data. Inside this repo they may only go under
-    data/weekly/ (gitignored, tests/test_gitignore.py); anywhere outside the
-    repo is the caller's business.
+    What goes there is CBS data. Inside a git work tree (this checkout,
+    another worktree of it, any other repo) it may only go under data/weekly/
+    (gitignored here, tests/test_gitignore.py). Folders are compared as the
+    disk sees them, so another spelling of the same folder is caught too.
     """
     path = os.path.realpath(os.path.expanduser(out))
-    root = os.path.realpath(_REPO_ROOT)
-    weekly = os.path.join(root, "data", "weekly")
-    inside = path == root or path.startswith(root + os.sep)
-    if inside and not path.startswith(weekly + os.sep):
-        raise ValueError(
-            "refusing --out %s: game logs are CBS data and this repo is "
-            "public. Use data/weekly/<season>/ (gitignored) or a folder "
-            "outside the repo." % out)
-    return path
+    folder = path
+    parents = []
+    while True:
+        if os.path.exists(os.path.join(folder, ".git")):
+            weekly = os.path.join(folder, "data", "weekly")
+            if any(p == weekly or os.path.exists(p) and os.path.exists(weekly)
+                   and os.path.samefile(p, weekly) for p in parents[1:]):
+                return path
+            raise ValueError(
+                "refusing --out %s: this is CBS data, the folder is inside "
+                "the git repo %s, and this project's repo is public. Use "
+                "data/weekly/<season>/ (gitignored) or a folder outside any "
+                "repo." % (out, folder))
+        if os.path.dirname(folder) == folder:
+            return path
+        parents.append(folder)
+        folder = os.path.dirname(folder)
 
 
 def _cmd_gamelogs(args):
@@ -245,6 +254,41 @@ def _cmd_gamelogs(args):
             print("    %-4s n=%-5d exact %-5d under %-5d over %d"
                   % (pos, c["n"], c["exact"], c["under"], c["over"]))
     return 1 if summary["missing"] else 0
+
+
+SEASON_PAGE_DIR = "~/.local/state/jarvis/reports"
+
+
+def _cmd_season_page(args):
+    import datetime
+
+    from sffl import season_page
+
+    lg = load_league(args.league)
+    if not lg.week1 or not lg.last_week:
+        raise ValueError("%s needs week1 and last_week" % args.league)
+    out = _private_out_dir(args.out)
+    answers = os.path.expanduser(
+        args.answers or os.path.join(
+            SEASON_PAGE_DIR, "season-%d-answers.yaml" % lg.season))
+    if not args.answers and not os.path.exists(answers):
+        print("  no lineups from Jeff: there is no %s" % answers)
+        answers = None
+    season = season_page.build(
+        lg, args.archive, args.logs,
+        args.prices or "data/league/auction-rosters-%d.csv" % lg.season,
+        args.tqb_starters or "identity/tqb-%d-starters.yaml" % lg.season,
+        args.franchise, answers)
+    text = season_page.render(season, lg.season, datetime.date.today(),
+                              args.finish)
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "season-%d.md" % lg.season)
+    with open(path + ".new", "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(path + ".new", path)
+    print("wrote %s" % path)
+    print("Missing:\n%s" % text.split("\n## Missing\n\n", 1)[1].rstrip())
+    return 0
 
 
 def _cmd_rb_flex_test(args):
@@ -4278,6 +4322,30 @@ def main(argv=None):
     gl.add_argument("--league", default=DEFAULT_LEAGUE,
                     help="scoring for the score check against CBS's FPTS")
     gl.set_defaults(func=_cmd_gamelogs)
+
+    sp = sub.add_parser(
+        "season-page",
+        help="Jeff's season on one page, from the stored weeks, prices and "
+             "digests; the page is private, never commit or publish it")
+    sp.add_argument("--league", default=DEFAULT_LEAGUE)
+    sp.add_argument("--archive", default="~/Archive/fantasy-football-data")
+    sp.add_argument("--logs", default="logs",
+                    help="the folder with the alert jobs' logs")
+    sp.add_argument("--prices", default=None,
+                    help="default: data/league/auction-rosters-<season>.csv")
+    sp.add_argument("--tqb-starters", default=None,
+                    help="default: identity/tqb-<season>-starters.yaml")
+    sp.add_argument("--franchise", default=None,
+                    help="default: the one the saved team pages name")
+    sp.add_argument("--finish", default=None,
+                    help="where he finished, in words: no saved page says")
+    sp.add_argument("--answers", default=None,
+                    help="YAML with the lineups Jeff gave himself (runbook, "
+                         "'End of season'); default: season-<season>-"
+                         "answers.yaml in %s" % SEASON_PAGE_DIR)
+    sp.add_argument("--out", default=SEASON_PAGE_DIR,
+                    help="folder for season-<season>.md, outside the repo")
+    sp.set_defaults(func=_cmd_season_page)
 
     rf = sub.add_parser(
         "rb-flex-test",

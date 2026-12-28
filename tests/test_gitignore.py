@@ -52,3 +52,11 @@ def test_private_path_is_ignored_as_a_dir_and_as_a_symlink(scratch, rel, kind):
                              "--untracked-files=all"], capture_output=True,
                             text=True, check=True).stdout
     assert rel not in status
+
+
+@pytest.mark.parametrize("name", ["season-2026.md", "season-2026.md.new",
+                                  "season-2027-answers.yaml"])
+def test_a_season_page_in_the_wrong_folder_is_ignored(scratch, name):
+    repo, _target = scratch
+    (repo / "docs").mkdir()
+    assert _ignored(repo, name) and _ignored(repo, "docs/" + name)
