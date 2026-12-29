@@ -491,9 +491,36 @@ relies on these alone.
   - Read its "Missing" section first (the command prints it too). It should name weeks 2 and
     15 (no Sunday digest). If week 17's results are there too, the Tuesday job did not
     collect them. "What came of every move in week 17" means that an earlier digest's move
-    could not be placed: ask Jeff what he started, or leave the line as it is.
+    could not be placed. Leave the line as it is: Jeff's lineup for that week can't
+    clear it.
   - Run it again after sweep 1, for the late stat corrections.
   - For another season, `season_page.UNDATED` needs no entry: every digest is dated now.
+- **Last copy of the digest logs, the same Wednesday, right after the page is made**
+  (2027-01-06 for 2026). They are the only record of the lineups in weeks 1 to 5. They go
+  into the private data repo, in a new folder with the day's date, never over an earlier
+  snapshot (`mkdir` stops there):
+  ```bash
+  cd ~/Projects/fantasy-football && DATA=~/Projects/fantasy-football-data
+  SNAP=2026/sffl/snapshot-2027-01-06
+  mkdir -p "$DATA/2026/sffl" && mkdir "$DATA/$SNAP" && mkdir "$DATA/$SNAP/logs" &&
+  cp logs/{alert-tuesday,alert-friday,alert-sunday,gameday}.{log,err} "$DATA/$SNAP/logs/" &&
+  for f in "$DATA/$SNAP"/logs/*; do cmp "logs/$(basename "$f")" "$f"; done
+  ```
+  If that printed nothing, all eight files are there and the same. Then, in the same
+  terminal, add them to the manifest, sorted by path, and check it:
+  ```bash
+  cd "$DATA" && shasum -a 256 ./$SNAP/logs/* >> MANIFEST.sha256 &&
+  LC_ALL=C sort -k 2 -o MANIFEST.sha256 MANIFEST.sha256 &&
+  shasum -a 256 -c MANIFEST.sha256 | grep -v ': OK$'
+  ```
+  - The check prints nothing when every file matches. Run each block once.
+  - Make the page again from the copy, with the same `--finish`, `--logs` on the new folder
+    and `--out` on a scratch folder. `cmp` must find it the same as the first page (made on
+    the same day, because the page prints its date).
+  - Stage the folder and the manifest by name and scan what is staged for secrets. Then
+    commit and push, with Jeff's OK, **before the next collect job (Friday 16:45)**: that job
+    refuses to commit while the manifest holds lines it didn't write
+    (`docs/operations/in-season-alerting.md`, `COLLECT FAILED commit`).
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
 - Switch the jobs off on two days, the first before the sweeps: the next section.
 

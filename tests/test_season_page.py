@@ -30,6 +30,7 @@ CAST = {
     "7": ("Broncos", "DST", "DEN", (5, 5, 5)),
     "8": ("Kit Katsura", "RB", "CHI", (50, 50, 12)),
     "9": ("Broncos", "TQB", "DEN", (1, 1, 1)),
+    "10": ("Gil Gum", "K", "DAL", (2, 2, 2)),
 }
 PRICES = [("Quinn Quartz", 5), ("ABE ALDER", 20), ("Ben Birch", 12),
           ("Cal Cedar", 10), ("Eli Elm", 8), ("Fay Fir", 1), ("Broncos", 2)]
@@ -846,7 +847,8 @@ def gap(made, path):
     assert "an open slot" not in text and "Added up" not in text
     assert "your lineup was the digest's" not in text
     assert "- What you had against the digest in week 3: it had no " \
-        "projection for one of your starters, or a player was not matched" \
+        "projection for one of your starters, it left a slot open, or a " \
+        "player was not matched" \
         in section(text, "Missing")
     return s.swaps
 
@@ -914,3 +916,76 @@ def test_an_answer_against_a_locked_lineup_stops(made, locked, who):
                                         locked=locked))
     with pytest.raises(ValueError, match=who):
         made.build(answers=answer(made, GIVEN % FIVE))
+
+
+# --- after the third review --------------------------------------------------------------
+
+def test_a_pair_of_two_positions_is_no_pair_in_a_week_jeff_gave(made):
+    """The table goes by lineup order: Elm is beside the kicker he can't
+    replace, and the other kicker beside the open slot."""
+    made.page(3, "2026-09-28-sunday", ["1", "8", "6", "7"], ["2", "5", "10"])
+    made.log("alert-sunday.log", digest(
+        ["1", "8", "5", "10", "7"], ["2", "6"], [("5", "6"), ("10", None)],
+        day="2026-09-27"))
+    path = answer(made, GIVEN % FIVE)
+    assert [tuple(x) for x in made.build(answers=path).swaps] == [
+        (3, "Eli Elm", "Abe Alder", 5, ""),
+        (3, "Gil Gum (K)", "Fay Fir (K)", -1, "")]
+
+
+def test_a_slot_the_digest_could_not_fill_is_not_its_advice(made):
+    text = digest(["1", "8", "6", "7"], ["2"], day="2026-09-27").replace(
+        "\n\nBENCH", "\n  FLEX2  -- UNFILLED\n\nBENCH")
+    assert "UNFILLED" in text
+    made.log("alert-sunday.log", text)
+    assert gap(made, answer(made, GIVEN % FIVE)) == []
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_a_starter_on_a_bye_is_never_too_late(made, given):
+    made.page(3, "2026-09-28-sunday", *UNMADE, kickoffs={"4": ""})
+    page = made.season_dir / "wk03" / "2026-09-28-sunday" / "roster.txt"
+    text = page.read_text()
+    assert "Cal Cedar WR • DET\tKC\t" in text
+    page.write_text(text.replace("• DET\tKC\t", "• DET\tBYE\t"))
+    made.log("alert-sunday.log", digest(*WEEK3, day="2026-09-27"))
+    path = answer(made, GIVEN % FIVE.replace("Abe Alder", "Cal Cedar"))
+    s = made.build(answers=path if given else None)
+    assert [tuple(x) for x in s.swaps] == [(3, "Eli Elm", "Cal Cedar", 7, "")]
+
+
+@pytest.mark.parametrize("bench, sit, given, move", [
+    (["2", "8"], "8", "Kit Katsura", ("Eli Elm", "Kit Katsura", -5, "")),
+    (["2"], None, "Abe Alder", ("Eli Elm", "Abe Alder", 5, ""))])
+def test_an_unscored_starter_who_had_played_hides_nothing(made, bench, sit,
+                                                          given, move):
+    """The digest holds him in its best lineup, so there is no gap."""
+    made.log("alert-sunday.log", digest(
+        ["1", "5", "4", "6", "7"], bench, [("5", sit)], day="2026-09-27",
+        locked=("4",)).replace("\nBEST LINEUP", NO_PROJECTION))
+    path = answer(made, GIVEN % FIVE.replace(
+        "Abe Alder, Kit Katsura", "Cal Cedar, " + given))
+    s = made.build(answers=path)
+    assert [tuple(x) for x in s.swaps] == [(3,) + move]
+    assert not s.unclear
+
+
+@pytest.mark.parametrize("trouble", [
+    FileNotFoundError("no git"), subprocess.TimeoutExpired("git", 60),
+    SimpleNamespace(returncode=128)])
+def test_a_git_that_cannot_answer_is_said(made, capsys, monkeypatch, trouble):
+    repo = made.root / "other"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("data/weekly\n")
+
+    def broken(*args, **kwargs):
+        if isinstance(trouble, Exception):
+            raise trouble
+        return trouble
+    monkeypatch.setattr(subprocess, "run", broken)
+    assert cli.main(_args(made, repo / "data" / "weekly" / "2026")) == 1
+    err = capsys.readouterr().err
+    assert "git could not confirm that it ignores this folder" in err
+    assert "Use data/weekly" not in err
+    assert not (repo / "data").exists()

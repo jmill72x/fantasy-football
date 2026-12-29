@@ -340,6 +340,12 @@ def lineup_at(digest):
             | set(digest.unscored))
 
 
+def _hidden(digest):
+    """The starters without a projection that its best lineup leaves out. One
+    who had already played is in it, so he hides nothing."""
+    return set(digest.unscored) - set(digest.best)
+
+
 # --- the season ----------------------------------------------------------------
 
 def _same(key):
@@ -424,7 +430,7 @@ class Season(object):
         self.problems = list(problems)
         self.weeks = range(1, lg.last_week + 1)
         self.pages = pages
-        self.week1 = lg.week1
+        self.week1, self.starters = lg.week1, lg.starters
         self.digests = {}
         for d in sorted(sundays, key=lambda d: d.when):
             self.digests.setdefault(d.week, []).append(d)
@@ -522,16 +528,22 @@ class Season(object):
     # A move the digest advised and the lineup did not have.
 
     def _started(self, week, key, when):
-        """Had his game started when the digest came? None: not known."""
+        """Had his game started when the digest came? None: not known. On a
+        bye there is no game, so nothing came too late."""
         page = self.in_week.get(week)
         if page is None:
             return None
-        games = [k for (name, slot, _team), (_opp, k) in page.games.items()
+        games = [game for (name, slot, _team), game in page.games.items()
                  if _same((kind_of(slot), name)) == _same(key)]
-        if len(games) != 1 or games[0] is None:
+        if len(games) != 1:
+            return None
+        opponent, kickoff = games[0]
+        if opponent == "BYE":
+            return False
+        if kickoff is None:
             return None
         order = lambda day, time: ((day - gameday.WED) % 7, time)
-        return (order(games[0].weekday, games[0].time)
+        return (order(kickoff.weekday, kickoff.time)
                 <= order(when.weekday(), when.time()))
 
     def _why_not_counted(self, digest, start, sit):
@@ -628,7 +640,7 @@ class Season(object):
                 if (digest, start, sit) in found:
                     self.unsettled.add(week)
                 continue
-            if digest.unscored and any(s is None for _a, s in digest.swaps):
+            if _hidden(digest) and any(s is None for _a, s in digest.swaps):
                 self.unclear.add(week)
                 continue
             used |= {start, sit} - {None}
@@ -652,8 +664,10 @@ class Season(object):
         """The digest's lineup against the one Jeff gave, player by player."""
         last = self.digests[week][-1]
         keys = last.best + [key for m in moves for key in m[1:] if key]
-        if last.unscored or None in [self._id(key) for key in keys]:
-            # Its lineup has a gap that isn't its advice.
+        if (_hidden(last) or len(last.best) < self.starters
+                or None in [self._id(key) for key in keys]):
+            # Its lineup has a gap that isn't its advice: a slot it could not
+            # fill ("-- UNFILLED") is one too.
             self.unclear.add(week)
             return []
         said = {self._id(key): last for key in last.best}
@@ -664,9 +678,11 @@ class Season(object):
                 said[self._id(start)] = digest
         its, his = set(said) - self.told[week], self.told[week] - set(said)
         out = []
-        # The digest's own pairs first, then whoever is left, by name.
+        # The digest's own pairs first, then whoever is left, by name. Its
+        # table can set a tight end against a kicker: that is no pair.
         for digest, start, sit in moves:
-            if sit and self._id(start) in its and self._id(sit) in his:
+            if (sit and start[0] == sit[0] and self._id(start) in its
+                    and self._id(sit) in his):
                 its.remove(self._id(start))
                 his.remove(self._id(sit))
                 out.append((digest, start, sit))
@@ -970,9 +986,10 @@ class _Page(object):
                                      week, day.strftime("%A")))
         if s.unclear:
             lines.append("- What you had against the digest in %s: it had no "
-                         "projection for one of your starters, or a player "
-                         "was not matched to CBS's results, so not every move "
-                         "is counted." % weeks_text(s.unclear))
+                         "projection for one of your starters, it left a slot "
+                         "open, or a player was not matched to CBS's results, "
+                         "so not every move is counted."
+                         % weeks_text(s.unclear))
         if s.unsettled:
             lines.append("- What came of every move in %s: an earlier digest "
                          "there advised one that a later one no longer shows, "

@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1975` passed
+- full_suite: `1984` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE SEASON ON ONE PAGE 2026-12-28: in main (53cab01); second review fixed on `john/season-page-gaps-1228` (board 1332e72d)
+## THE SEASON ON ONE PAGE 2026-12-28: in main (1352b62); third review's six lows fixed on `john/season-page-lows-1228` (board 75eacfb5)
 
 `sffl season-page` (`src/sffl/season_page.py`) writes Jeff's season into a private Markdown
 file from what is already stored. The step for 2027-01-06 is in the runbook's "End of season".
@@ -59,11 +59,14 @@ The page holds league results: it stays out of this repo, and so do its figures.
 - **Several digests in a week:** each player follows the latest one before his kickoff, so
   nobody's points count twice (`Season._moves`).
 - **What can't be settled is said, never guessed.** The Missing section names a week with an
-  earlier digest's move that can't be placed (`unsettled`), and one where a starter had no
-  projection or no match on the results pages (`unclear`). Neither can read "your lineup was
-  the digest's".
+  earlier digest's move that can't be placed (`unsettled`; Jeff's answer can't clear it), and
+  one where a starter had no projection or no match on the results pages, or where the digest
+  left a slot open in a week Jeff gave (`unclear`). Neither can read "your lineup was the
+  digest's".
+- **The digest logs:** a first copy was made in the private data repo on 2026-12-28; the last
+  one is due on 2027-01-06, right after the page (runbook, "End of season").
 - **`--out` refuses any folder in a git repo** except a `data/weekly/` that git ignores
-  there, for `gamelogs` too.
+  there, for `gamelogs` too. When git can't answer it refuses, and says so.
 - **The early digests carry no date** (before 10-20). `UNDATED` holds their weeks, found by
   scoring the archived projections of weeks 1 to 7 against the points each digest printed.
   A log with another number of undated digests uses none of them.
