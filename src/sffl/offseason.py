@@ -17,9 +17,10 @@ from collections import namedtuple
 from sffl import outside, season
 
 JOBS = ("gameday", "sunday", "tuesday", "friday", "login")
-# {a sweep's day: when it was finished}, and "said": what the last note about an
-# unfinished sweep was. Losing it costs one more look at the archive and one
-# more note, never the numbers.
+# {a sweep's day: when it was finished}, "said": what the last note about an
+# unfinished sweep was, and "blank": the first morning on which CBS looked
+# rolled over. Losing it costs one more look at the archive, one more note and
+# one more morning, never the numbers.
 STATE = "data/cache/season-sweeps.json"
 
 Sweep = namedtuple("Sweep", "day weeks")

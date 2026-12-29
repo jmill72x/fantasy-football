@@ -205,7 +205,7 @@ for the three digests and for a failed collection:
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
 | Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
-| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. It is also how "CBS has rolled over" goes out, once. A sweep that failed goes as `collect-failed`: once, again when the outcome changes, and on the last morning |
+| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. It is also how "CBS has rolled over" goes out, once, on the second morning that shows it. A sweep that failed goes as `collect-failed`: once, again when the outcome changes or the next sweep comes due, and on the last morning |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
 | CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
 

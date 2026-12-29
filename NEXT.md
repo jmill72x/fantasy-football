@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2164` passed
+- full_suite: `2185` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456); the rare cases closed on `john/january-cases-1229`
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456), the rare cases too (12354d5); the last four lows closed on `john/january-touches-1229` (board d71575c5), wanted live by Tue 2027-01-12
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -65,9 +65,18 @@ No plist changed, so nothing needs an install.
   on file isn't judged by a week whose first copy came later, so one wrong page can't discredit
   the week it shows. Later copies still count for a week, because they can only clear it.
 - **Notes that ask nothing of Jeff are gone:** a doubtful copy after 01-05 is only logged while
-  its week has a good one; a rollover after sweep 1 is said once and ends sweep 2
-  (`_rolled_over` in `cli.py`); any other failure is said once, again when it changes, and on the
-  last morning (`"said"` in the record). The job still exits 1 on the silent mornings.
+  its week has a good one; a rollover after sweep 1 is said once and ends sweep 2; any other
+  failure is said once, again when it changes or sweep 2 comes due, and on the last morning. The
+  job still exits 1 on the silent mornings.
+- **A rollover takes two mornings** (`_first_blank` in `cli.py`): one blank morning can be CBS's
+  statistics being down, so its note says only that CBS shows nobody as having played. A morning
+  that shows anything else starts the count again. So sweep 2 ends on 01-21 at the earliest when
+  CBS has rolled over.
+- **The record** (`data/cache/season-sweeps.json`) holds the finished sweeps, `"said"` (the last
+  note, with its season and the sweeps' days) and `"blank"` (the first blank morning). One
+  written by 12354d5 still works, and costs one note more at most.
+- **Missing copies on the Pi or in the private repo are made before the sign-in counts,** so a
+  sign-out on 01-31 can't turn a missing copy into "18 of 18".
 - **The six rare cases** (Ultron's five lows of 12-28 and the 01-12 check, 2026-12-29): the
   weekly copies are checked too, but always kept, and the game logs and the season page skip a
   doubtful one; any weekly copy is enough; two weeks with the same opponents are both refused;
@@ -78,6 +87,9 @@ No plist changed, so nothing needs an install.
   can be read that day: that one is filed, and the other is refused later. And a projections
   page that hangs keeps its own week out, because a week is archived once, with both. And a
   sweep page as half drawn as one of the week's own copies matches it, and is then the newest.
+  Statistics that are down two mornings in a row still read as a rollover: what is lost then is
+  late corrections, never a week. A first blank morning on 01-31 has no later one, so that note
+  names weeks 17 and 18 as missing although the 01-13 copies are there.
 - **A crash or a hang is said too**, with the number of weeks in, and a kill after three hours. With
   Playwright's real driver and a stand-in for Chrome that ignores a polite stop, the stand-in was
   gone 35 seconds later, which is why `ops/run_gameday.sh` waits that long.

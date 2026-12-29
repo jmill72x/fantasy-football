@@ -455,16 +455,23 @@ relies on these alone.
     didn't get everything says so and what CBS showed (`Weeks 1 to 18 are not all in: 17 of 18
     results. CBS didn't give every page. It tries again each morning at 9:00 AM. You hear from
     it when that changes.`), exits 1, and the next morning reads only what is missing. A
-    morning with the same outcome sends nothing (`SWEEP: the same as the last note`). The last
-    morning (2027-01-31) always speaks, and names the weeks that are still missing.
+    morning with the same outcome sends nothing (`SWEEP: the same as the last note`). The
+    remembered note names the season and the sweeps' days, so last January's can't silence this
+    one's, and the day the second sweep comes due says it once more. The last morning
+    (2027-01-31) always speaks, and names the weeks that are still missing.
     `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
-    is when all four pages of every missing week show nobody as having played. Jeff gets `CBS has
-    rolled over to the next season. The earlier copies of weeks 17 and 18 stay, so nothing is
-    missing.`, and the sweep is recorded as done.
+    is when all four pages of every missing week show nobody as having played, on two mornings.
+    One morning can also be CBS's statistics being down, so Jeff's first note only says what CBS
+    showed (`CBS shows nobody as having played in the missing weeks.`). When a later morning
+    shows the same he gets `CBS has rolled over to the next season. The earlier copies of weeks
+    17 and 18 stay, so nothing is missing.`, and the sweep is recorded as done. A morning
+    between them on which CBS showed anything else starts the count again; a sign-out, or a CBS
+    that gave no page at all, doesn't.
   - **It reads unless the check found CBS signed out (exit 3).** Exit 4 can mean only that the
     team page shows no week any more. If CBS gives no page at all, the sweep stops after one
-    week.
+    week. The copies that are missing on the Pi or in the private repo are made first, signed in
+    or not, because they need no CBS.
   - A sweep counts as done when every week's four results pages are in the archive and both
     copies were made. The record is `data/cache/season-sweeps.json`; delete it to sweep again.
   - **A page that can't be that week's is refused, and nothing of the week is filed.** CBS's
@@ -474,8 +481,8 @@ relies on these alone.
     opponents than every other week, about as many players, and no more than twice the points;
     two weeks read together with the same opponents are both refused. A copy already on file is
     not judged by a week whose first copy came later, so a wrong page can't discredit the week
-    it shows. A page on which nobody has played is CBS
-    after it has rolled over.
+    it shows. A page on which nobody has played is refused too: CBS has rolled over, or its
+    statistics are down.
   - **The weekly copies get the same check, but are always kept.** A doubtful one is said
     (`COLLECT FAILED check wk18/...: kept, but it may not be this week's`), and `gamelogs` and
     `season-page` skip it for the newest good one. After the league's last week it reads

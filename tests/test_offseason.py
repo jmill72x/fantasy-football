@@ -473,6 +473,9 @@ def _said(home):
 
 AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
          "changes.")
+BLANK = "CBS shows nobody as having played in the missing weeks."
+ROLLED = ("CBS has rolled over to the next season. The earlier copies of weeks "
+          "17 and 18 stay, so nothing is missing.")
 
 
 def test_both_sweeps_run_once_and_then_the_jobs_rest(january):
@@ -626,8 +629,7 @@ def test_a_cbs_that_is_down_is_given_up_after_one_week(january):
         january.serve(week, points="none")
     january("2027-01-15")
     assert _said(january.home)[-1].endswith(
-        "0 of 18 results. CBS shows nobody as having played, so it has rolled "
-        "over." + AGAIN)
+        "0 of 18 results. " + BLANK + AGAIN)
 
 
 def test_a_rehearsal_reads_and_sends_nothing(january):
@@ -665,8 +667,7 @@ def test_a_page_that_cannot_be_the_weeks_is_never_filed(january, why, copy):
     assert _said(january.home) == (
         "collect-failed", "Season numbers missing", "info",
         "Weeks 1 to 18 are not all in: 17 of 18 results. %s%s" % (
-            "CBS shows nobody as having played, so it has rolled over."
-            if why == "nobody" else
+            BLANK if why == "nobody" else
             "What CBS shows can't be the missing weeks.", AGAIN))
     january.serve(7)                          # and the right one is taken
     r, urls = january("2027-01-14")
@@ -788,40 +789,207 @@ def test_a_later_good_copy_clears_a_week_that_had_a_wrong_one(january):
     assert sorted(units) == list(range(1, 19))
 
 
-@pytest.mark.parametrize("day", ["2027-01-20", "2027-01-23"])
+def _blank_out(january):
+    """Full player lists, and nobody has played: CBS after it has rolled over,
+    or with its statistics down."""
+    for week in range(1, 19):
+        january.serve(week, points="none")
+
+
+def _saved(january):
+    return json.loads((january.home.root / "data/cache/season-sweeps.json")
+                      .read_text())
+
+
+@pytest.mark.parametrize("day", [20, 23])
 def test_a_rolled_over_cbs_is_said_once_and_ends_the_sweeps(january, day):
     assert january("2027-01-13")[0].returncode == 0
     _alerts(january.home)
-    if day != "2027-01-20":                 # CBS was slow until it rolled over
+    if day != 20:                           # CBS was slow until it rolled over
         january("2027-01-20", RIG_FAIL="/stats/")
         assert "0 of 2 results. CBS didn't" in _said(january.home)[-1]
-    for week in range(1, 19):
-        january.serve(week, points="none")
-    r, _urls = january(day)
-    assert r.returncode == 0
-    assert _said(january.home) == (
-        "season-sweep", "The season's last numbers", "info",
-        "CBS has rolled over to the next season. The earlier copies of weeks "
-        "17 and 18 stay, so nothing is missing.")
+    _blank_out(january)
+    # The first blank morning is said as what it is, and asking twice that day
+    # doesn't make it two.
+    r, _urls = january("2027-01-%d" % day)
+    assert r.returncode == 1
     assert "SWEEP week 18 not in: results-K.txt: nobody on it has" in r.stdout
-    r, urls = january("2027-01-24")
+    assert _said(january.home)[-1] == (
+        "Weeks 17 to 18 are not all in: 0 of 2 results. " + BLANK + AGAIN)
+    r, _urls = january("2027-01-%d" % day)
+    assert r.returncode == 1 and _alerts(january.home) == []
+    r, urls = january("2027-01-%d" % (day + 1))
+    assert r.returncode == 0 and len(urls) == 2 * 4
+    assert _said(january.home) == (
+        "season-sweep", "The season's last numbers", "info", ROLLED)
+    assert sorted(_saved(january)) == ["2027-01-13", "2027-01-20"]
+    r, urls = january("2027-01-%d" % (day + 2))
     assert "the login job rests" in r.stdout
     assert urls == [] and _alerts(january.home) == []
+
+
+def test_one_blank_morning_does_not_end_the_last_sweep(january):
+    assert january("2027-01-13")[0].returncode == 0
+    _blank_out(january)                         # for this one morning
+    r, _urls = january("2027-01-20")
+    assert r.returncode == 1 and "2027-01-20" not in _saved(january)
+    _alerts(january.home)
+    for week in range(1, 19):
+        january.serve(week)
+    r, urls = january("2027-01-21")
+    assert r.returncode == 0 and len(urls) == 2 * 8
+    assert _said(january.home)[-1] == "Weeks 17 to 18 are in: 2 of 2 results."
+    assert _units(january, 17)[-1] == "2027-01-21-backfill"
+    assert sorted(_saved(january)) == ["2027-01-13", "2027-01-20"]
+
+
+# What the morning between two blank ones shows, and whether the second blank
+# one is then believed.
+BETWEEN = {"signed out": True, "down": True, "a wrong page": False,
+           "half a page": False}
+
+
+@pytest.mark.parametrize("what", sorted(BETWEEN))
+def test_a_morning_that_shows_something_else_starts_again(january, what):
+    assert january("2027-01-13")[0].returncode == 0
+    _blank_out(january)
+    january("2027-01-20")
+    if what == "a wrong page":
+        january.serve(18, opponents=3)
+    elif what == "half a page":             # three of its four pages are right
+        january.serve(18)
+    r, _urls = january("2027-01-21", signed_out=what == "signed out",
+                       RIG_FAIL={"down": "/stats/", "half a page":
+                                 "K/18:p/standard/stats"}.get(what, "never"))
+    assert r.returncode != 0
+    _blank_out(january)
+    r, _urls = january("2027-01-22")
+    assert (r.returncode == 0) == BETWEEN[what], r.stdout
+    if not BETWEEN[what]:
+        assert january("2027-01-23")[0].returncode == 0
+    assert ROLLED in _alerts(january.home)[-1]
+
+
+def test_a_week_that_came_in_says_cbs_had_not_rolled_over(january):
+    # On 01-20 week 17 comes in and week 18 is blank, so that morning can't be
+    # the first of a rollover.
+    assert january("2027-01-13")[0].returncode == 0
+    january.serve(18, points="none")
+    for day in ("2027-01-20", "2027-01-21"):
+        assert january(day)[0].returncode == 1, day
+        assert "2027-01-20" not in _saved(january)
+    _alerts(january.home)
+    assert january("2027-01-22")[0].returncode == 0
+    assert "The earlier copies of week 18 stay" in _said(january.home)[-1]
+
+
+@pytest.mark.parametrize("first", ["2026-01-21", "2027-01-19", "2027-02-20",
+                                   "", 3, None, ["2027-01-20"]])
+def test_a_blank_morning_that_is_not_this_sweeps_does_not_count(january,
+                                                                first):
+    assert january("2027-01-13")[0].returncode == 0
+    _record(january.home, dict(_saved(january), blank=first))
+    _blank_out(january)
+    assert january("2027-01-21")[0].returncode == 1
+    assert _saved(january)["blank"] == "2027-01-21"
+    assert january("2027-01-22")[0].returncode == 0
 
 
 def test_a_rollover_with_a_copy_missing_is_no_success(january):
     down = january.home.home / "pi-down"
     down.write_text("")
     january("2027-01-13")
-    _alerts(january.home)
-    for week in range(1, 19):
-        january.serve(week, points="none")
+    _blank_out(january)
     january("2027-01-20")
+    _alerts(january.home)
+    january("2027-01-21")
     assert "not every copy was made" in _said(january.home)[-1]
     down.unlink()
-    r, _urls = january("2027-01-21")
+    r, _urls = january("2027-01-22")
     assert r.returncode == 0
     assert "CBS has rolled over" in _said(january.home)[-1]
+
+
+@pytest.mark.parametrize("pi", ["down", "up"])
+def test_a_sign_out_on_the_last_day_never_hides_a_missing_copy(january, pi):
+    # Every week is in the archive, and the Pi has none of them.
+    down = january.home.home / "pi-down"
+    down.write_text("")
+    for day in ("2027-01-13", "2027-01-20"):
+        assert january(day)[0].returncode == 1
+    _alerts(january.home)
+    if pi == "up":
+        down.unlink()
+    r, urls = january("2027-01-31", signed_out=True)
+    assert r.returncode == 3 and urls == []
+    first, last = _alerts(january.home)
+    assert "--kind cbs-signed-out" in first
+    assert ("2027-01-20" in _saved(january)) == (pi == "up")
+    assert ("Weeks 1 to 18 are in: 18 of 18 results." if pi == "up" else
+            "Weeks 1 to 18 came in, but not every copy was made. That was the "
+            "last try by itself; John takes it by hand.") in last
+
+
+def test_a_sign_out_does_not_hold_up_a_missing_copy(january):
+    repo = january.home.home / "Projects" / "fantasy-football-data"
+    aside = repo.with_name("aside")
+    repo.rename(aside)
+    assert january("2027-01-13")[0].returncode == 1
+    aside.rename(repo)
+    _alerts(january.home)
+    r, urls = january("2027-01-14", signed_out=True)
+    assert r.returncode == 3 and urls == [] and january.commits() == 1
+    assert "Weeks 1 to 18 wait: CBS is signed out." in r.stdout
+    assert _said(january.home)[0] == "cbs-signed-out"
+    r, urls = january("2027-01-15")
+    assert (r.returncode, urls) == (0, [])
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+@pytest.mark.parametrize("how", ["down", "stopped", "odd profile"])
+def test_last_januarys_note_does_not_silence_this_ones_first(january, how):
+    env = {"down": dict(RIG_FAIL="/stats/"),
+           "stopped": dict(RIG_HANG="/stats/", SFFL_SWEEP_GRACE_S="0",
+                           SFFL_SWEEP_TIMEOUT_S="4")}.get(how, {})
+    if how == "odd profile":                # so what is due can't be told
+        path = january.home.root / "leagues" / "sffl" / "2026.yaml"
+        path.write_text(path.read_text().replace("login: 2027-01-31",
+                                                 "login: soon"))
+    january("2027-01-13", **env)
+    note = _said(january.home)
+    january("2027-01-14", **env)
+    assert _alerts(january.home) == []      # the same, in the same January
+    # The record as the same January a year earlier would have left it.
+    text = json.dumps(_saved(january))
+    _record(january.home, json.loads(
+        text.replace("2026", "2025").replace("2027", "2026")))
+    january("2027-01-13", **env)
+    assert _said(january.home) == note
+
+
+def test_when_the_second_sweep_comes_due_it_is_said_again(january):
+    down = dict(RIG_FAIL="/stats/")
+    for day, notes in (("13", 1), ("19", 0), ("20", 1), ("21", 0)):
+        january("2027-01-" + day, **down)
+        assert len(_alerts(january.home)) == notes, day
+
+
+def test_a_record_of_the_first_kind_still_works(january):
+    # As 12354d5 wrote it: no season in the note, and no blank morning.
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    _record(january.home, {
+        "2027-01-13": "2027-01-13",
+        "said": "Weeks 17 to 18 are not all in: 0 of 2 results. CBS didn't "
+                "give every page. [17, 18]"})
+    r, urls = january("2027-01-21", RIG_FAIL="/stats/")
+    assert r.returncode == 1 and len(urls) == 4     # sweep 1 stays done
+    assert "0 of 2 results" in _said(january.home)[-1]      # one note more
+    january("2027-01-22", RIG_FAIL="/stats/")
+    assert _alerts(january.home) == []
+    r, urls = january("2027-01-23")
+    assert r.returncode == 0 and len(urls) == 2 * 8
+    assert sorted(_saved(january)) == ["2027-01-13", "2027-01-20"]
 
 
 @pytest.mark.parametrize("odd", ["one empty week", "one empty page"])
@@ -836,7 +1004,11 @@ def test_less_than_a_rollover_is_not_called_one(january, odd):
             page.write_text(_results(week, points="none")["K"])
     r, _urls = january("2027-01-20")
     assert r.returncode == 1
-    assert "are not all in: " in _said(january.home)[-1]
+    text = _said(january.home)[-1]
+    assert "are not all in: " in text and "rolled over" not in text
+    assert (BLANK in text) == (odd == "one empty week")
+    if odd == "one empty page":             # nor on the mornings after
+        assert january("2027-01-21")[0].returncode == 1
 
 
 def test_another_weeks_page_as_a_weekly_copy_speaks_for_nothing(january,
