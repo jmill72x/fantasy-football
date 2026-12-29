@@ -55,6 +55,10 @@ _RECORD = re.compile(r"^\((\d+) ?- ?(\d+) ?- ?(\d+)\)\s*$", re.M)
 # is written again each morning until it is fixed.
 LOGIN_CHECK = datetime.time(9, 0)
 
+# A resting job's line holds for longer than the jobs are ever apart (Sunday
+# noon to Tuesday's 16:45).
+REST_HOURS = 72
+
 Line = collections.namedtuple("Line", "text to")
 
 
@@ -277,18 +281,32 @@ def write(lines, now, good_for):
 
 # --- what is remembered between jobs ----------------------------------------
 
-def _load_state():
-    """The saved state, or {} when there is none or it can't be trusted.
+def read_json(path):
+    """What a small file of ours holds; raises when it isn't one. Never waits:
+    a named pipe in its place would hold up the job."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                           | os.O_NOFOLLOW), "rb") as fh:
+        info = os.fstat(fh.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_STATE_BYTES:
+            raise ValueError("not a small plain file")
+        return json.loads(fh.read(MAX_STATE_BYTES))
 
-    Never waits: a named pipe in its place would hold up the job."""
+
+def write_json(path, value):
+    """Replace a small file of ours whole, making its folder if need be."""
+    parent = os.path.dirname(path)
+    os.makedirs(parent, exist_ok=True)
+    folder = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with os.fdopen(os.open(STATE, os.O_RDONLY | os.O_NONBLOCK
-                               | os.O_NOFOLLOW), "rb") as fh:
-            info = os.fstat(fh.fileno())
-            if (not stat.S_ISREG(info.st_mode)
-                    or info.st_size >= MAX_STATE_BYTES):
-                return {}
-            state = json.loads(fh.read(MAX_STATE_BYTES))
+        _put(folder, os.path.basename(path), json.dumps(value).encode())
+    finally:
+        os.close(folder)
+
+
+def _load_state():
+    """The saved state, or {} when there is none or it can't be trusted."""
+    try:
+        state = read_json(STATE)
         records = state["records"]
         if not all(len(r) == 3 and all(type(n) is int for n in r)
                    for r in records.values()):
@@ -303,18 +321,12 @@ def _save_state(state):
     """Keep `state`. The line is already out, so a failure here is its own
     log line and costs only the next run's "Won" or "Lost"."""
     try:
-        parent = os.path.dirname(STATE)
-        os.makedirs(parent, exist_ok=True)
-        folder = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            _put(folder, os.path.basename(STATE), json.dumps(state).encode())
-        finally:
-            os.close(folder)
+        write_json(STATE, state)
     except Exception as exc:
         _log("record not kept", exc)
 
 
-# --- the two ways in --------------------------------------------------------
+# --- the three ways in ------------------------------------------------------
 
 def _log(what, exc=None):
     """One line in the job's log; a log that can't be written is no matter."""
@@ -428,5 +440,28 @@ def after_login_check(dry_run, signed_in, games):
         state["signed_out"] = not signed_in
         _save_state(state)
         return True
+
+    _guarded(step)
+
+
+def at_rest(dry_run, league, until, others_run):
+    """Leave the line of a job that rests until `until` (sffl.offseason).
+    Never raises, and says nothing in the log unless it fails: the resting run
+    has its one line. `others_run`: the Tuesday and Friday jobs still work."""
+    if dry_run:
+        return
+
+    def step():
+        state = _load_state()
+        rec = (state["records"].get(str(league.last_week))
+               if state.get("season") == league.season else None)
+        lines = [Line("The season is over. The jobs rest until %s."
+                      % until.strftime("%B"), None)]
+        if rec:
+            lines.append(Line("You finished %s." % _record_words(rec), None))
+        if others_run:
+            lines.append(Line("Tuesday and Friday still run, until the "
+                              "season's last numbers are in.", None))
+        write(lines, _now(), REST_HOURS)
 
     _guarded(step)

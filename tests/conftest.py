@@ -68,6 +68,7 @@ def _no_overview_line(monkeypatch):
     # The real folder is the Control Room's, and the real record is the jobs'.
     monkeypatch.setattr("sffl.outside.FOLDER", "/nonexistent/outside")
     monkeypatch.setattr("sffl.outside.STATE", "/nonexistent/state.json")
+    monkeypatch.setattr("sffl.offseason.STATE", "/nonexistent/sweeps.json")
 
 
 @functools.lru_cache(maxsize=1)

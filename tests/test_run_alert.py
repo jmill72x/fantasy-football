@@ -673,7 +673,7 @@ def test_a_real_run_imports_nothing_from_the_repo_root(real_tree):
     assert not plant_log.exists(), (plant_log.read_text(), r.stderr)
     lines = log.read_text().splitlines()
     assert [l.split()[1] for l in lines] == [
-        "injuries-fetch", "alert", "collect"], (lines, r.stderr)
+        "rest", "injuries-fetch", "alert", "collect"], (lines, r.stderr)
     for l in lines:
         fields = dict(f.split("=", 1) for f in l.split()[2:])
         # src after the stdlib, before the venv's site-packages.
@@ -786,7 +786,7 @@ def test_the_live_scripts_make_only_approved_python_calls():
             if PY_MENTION.search(code):
                 seen += 1
                 assert _unapproved_python(code) is None, (name, n, line)
-    assert seen == 6      # PY=, the week, fetch, alert, collect, the stream
+    assert seen == 7      # PY=, rest, the week, fetch, alert, collect, stream
 
 
 @pytest.mark.parametrize("line", [

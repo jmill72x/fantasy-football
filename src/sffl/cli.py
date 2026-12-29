@@ -21,6 +21,7 @@ from sffl.fit import (DEFAULT_TQB_STARTERS, SeasonMismatchError,
 from sffl.identity import NFL_TEAMS, normalize_name
 from sffl.league import load_league
 from sffl.market import assign_expected_prices, fit_price_curve
+from sffl.offseason import JOBS as SCHEDULED_JOBS
 from sffl.plan import pick_range, plan_bids, tie_cells
 from sffl.pool import build_pool, score_season_calibrated
 from sffl.render.intel import gather as gather_intel
@@ -358,6 +359,7 @@ def _cmd_collect(args, capture_fn=None, runner=None):
     import tempfile
 
     from sffl import collect as col
+    from sffl import gamelogs
 
     if capture_fn is None:
         from sffl.capture import capture as capture_fn
@@ -410,7 +412,9 @@ def _cmd_collect(args, capture_fn=None, runner=None):
                     missing)))
                 labels.append("wk%02d %s" % (pages_week, unit))
 
-        live = []
+        live, taken = [], {}
+        season_dir = os.path.join(os.path.expanduser(args.archive),
+                                  str(season), "cbs-weekly")
         if args.results_week:
             live.append((args.results_week, col.unit_name(day, "results"),
                          [("results-" + g, _stats_url(g, args.results_week))
@@ -431,6 +435,19 @@ def _cmd_collect(args, capture_fn=None, runner=None):
             for key, why in bad:
                 steps.append(col.Step("capture", "wk%02d/%s %s" % (w, unit, key),
                                       col.FAILED, why[:300]))
+            if unit.endswith("-backfill"):
+                # CBS's results pages don't name their week. One wrong page
+                # and nothing of the week is filed: the rest is as doubtful.
+                doubts = gamelogs.unit_doubts(wtmp, w, season, season_dir,
+                                              day.isoformat(), taken)
+                for page, why in sorted(doubts.items()):
+                    steps.append(col.Step(
+                        "check", "wk%02d/%s %s" % (w, unit, page), col.FAILED,
+                        "the week was not filed: " + why))
+                if doubts:
+                    continue
+                if not bad:
+                    taken[w] = wtmp
             if got:
                 units.append((w, unit, got, col.note_text(
                     what, season, w, unit, [k + ".txt" for k, _ in bad])))
@@ -460,6 +477,197 @@ def _cmd_collect(args, capture_fn=None, runner=None):
     if args.notify:
         _notify_collect_failure(bad, args)
     return 1
+
+
+def _cmd_rest(args):
+    """`sffl rest`: does this scheduled job rest today? 10 when it does, and
+    only then: any doubt is a warning in the .err file and the job works."""
+    from sffl import offseason, outside, season
+
+    try:
+        lg = load_league(args.league)
+        done = offseason.load_done()
+        today = season.today()
+        until = offseason.resting(args.job, today, lg, done)
+        if until is None:
+            return 0
+        others = any(offseason.resting(job, today, lg, done) is None
+                     for job in ("tuesday", "friday"))
+    except Exception as exc:
+        words = (str(exc).strip().splitlines() or [""])[0]
+        print("WARN: can't tell whether the %s job rests (%s: %s); it works "
+              "as always" % (args.job, type(exc).__name__, words[:200]),
+              file=sys.stderr)
+        return 0
+    print("The season is over: the %s job rests until %s. Nothing is sent."
+          % (args.job, until))
+    outside.at_rest(args.dry_run, lg, until, others)
+    return 10
+
+
+def _swept_unit(season_dir, season, week, since):
+    """The newest archived backfill of `week` from `since` on whose four
+    results pages can be that week's, as its folder name, or None."""
+    from sffl import collect as col
+    from sffl import gamelogs
+
+    folder = os.path.join(season_dir, col.week_dir(week))
+    names = gamelogs.complete_units(folder) if os.path.isdir(folder) else []
+    for name in reversed(names):
+        if name.endswith("-backfill") and name[:10] >= since.isoformat() \
+                and not gamelogs.unit_doubts(os.path.join(folder, name), week,
+                                             season, season_dir, name[:10]):
+            return name
+    return None
+
+
+# A sweep stops reading after this and files what it has. The alarm in
+# ops/run_gameday.sh, an hour later, is for a page that hangs.
+SWEEP_READING_S = 2 * 3600
+
+
+def _cmd_sweep(args, capture_fn=None, runner=None):
+    """`sffl sweep`: the season's last copies, on the days the league profile
+    names. Run by ops/run_gameday.sh after each morning's sign-in check; on a
+    day with nothing due it does and says nothing.
+
+    A week is in once a backfill unit with four good results pages, taken on or
+    after the sweep's day, is in the archive. A later try takes only the weeks
+    that are not, and makes the copies that failed. A sweep is recorded once
+    every week is in and every copy was made; Jeff gets one line either way,
+    also when it breaks or (`--stopped`) when the script's alarm ended it.
+    """
+    import traceback
+
+    from sffl.notify import deliver
+
+    try:
+        if args.stopped:
+            raise TimeoutError
+        return _sweep(args, capture_fn, runner)
+    except Exception as exc:
+        # The kind of error and where: its words could quote a page's row.
+        traceback.print_tb(exc.__traceback__)
+        print("ERROR: sweep: stopped by %s" % type(exc).__name__,
+              file=sys.stderr)
+        if not args.dry_run:
+            deliver("collect-failed", "Season numbers missing",
+                    "The sweep for the season's last numbers stopped before "
+                    "it finished. It tries again each morning at 9:00 AM until "
+                    "the jobs rest.", severity="info")
+        return 1
+
+
+def _sweep(args, capture_fn, runner):
+    import datetime
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+
+    from sffl import collect as col
+    from sffl import gamelogs, offseason, season
+    from sffl.notify import deliver
+
+    if capture_fn is None:
+        from sffl.capture import capture as capture_fn
+
+    lg = load_league(args.league)
+    today = season.today()
+    done = offseason.load_done()
+    due = offseason.due(today, lg, done)
+    if not due:
+        return 0
+    since = {}
+    for sweep in due:                   # by day, so a week's latest day wins
+        since.update((w, sweep.day) for w in sweep.weeks)
+    weeks = sorted(since)
+    name = "Weeks %d to %d" % (weeks[0], weeks[-1])
+    if args.dry_run:
+        print("dry run: %s are due; nothing was read or sent" % name)
+        return 0
+    last_try = offseason.resting(
+        "login", today + datetime.timedelta(days=1), lg, done) is not None
+    if args.check_rc == 3 and not last_try:
+        # The check has just told Jeff, in words of its own for these days.
+        print("%s wait: CBS is signed out." % name)
+        return 0
+
+    archive = os.path.expanduser(args.archive)
+    season_dir = os.path.join(archive, str(lg.season), "cbs-weekly")
+    steps, units, taken = [], [], {}
+    started = time.monotonic()
+    if not args.check_rc:
+        unit = col.unit_name(today, "backfill")
+        tmp = tempfile.mkdtemp(prefix="sffl-sweep-")
+        try:
+            for w in weeks:
+                have = _swept_unit(season_dir, lg.season, w, since[w])
+                if have:
+                    units.append((w, have, {}, ""))
+                    continue
+                if time.monotonic() - started > SWEEP_READING_S:
+                    print("SWEEP stopped: out of time before week %d" % w)
+                    break
+                folder = os.path.join(tmp, col.week_dir(w))
+                results, lost = _capture_live_pages(
+                    [("results-" + g, _stats_url(g, w)) for g in ALERT_GROUPS],
+                    args.profile_dir, folder, capture_fn)
+                bad = {key + ".txt": why for key, why in lost}
+                bad.update(gamelogs.unit_doubts(
+                    folder, w, lg.season, season_dir, today.isoformat(),
+                    taken))
+                if bad:
+                    for page, why in sorted(bad.items()):
+                        print("SWEEP week %d not in: %s: %s"
+                              % (w, page, why[:300]))
+                    if not results:
+                        print("SWEEP stopped: CBS gave no page at all")
+                        break
+                    continue
+                taken[w] = folder
+                # What CBS says it had projected: kept when it still serves it.
+                more, lost = _capture_live_pages(
+                    [(g, _projections_url(g, w)) for g in ALERT_GROUPS],
+                    args.profile_dir, folder, capture_fn)
+                units.append((w, unit, dict(results, **more), col.note_text(
+                    "backfill: the week's projections and actual results as "
+                    "CBS served them on %s" % today, lg.season, w, unit,
+                    [key + ".txt" for key, _why in lost])))
+            if units:
+                steps = col.collect_units(
+                    units, archive, lg.season,
+                    repo=os.path.expanduser(args.data_repo),
+                    pi_host=args.pi_host,
+                    message="chore: automated: %s CBS pages, sweep of weeks "
+                            "%d to %d" % (lg.season, weeks[0], weeks[-1]),
+                    runner=runner or subprocess.run)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    for step in steps:
+        print(step.line())
+    n = sum(1 for w in weeks if _swept_unit(season_dir, lg.season, w,
+                                         since[w]))
+
+    if n == len(weeks) and not col.failed(steps):
+        done.update((s.day.isoformat(), today.isoformat()) for s in due)
+        offseason.save_done(done)
+        words = "%s are in: %d of %d results." % (name, n, n)
+        kind, title, rc = "season-sweep", "The season's last numbers", 0
+    else:
+        words = "%s are not all in: %d of %d results." % (name, n, len(weeks))
+        if n == len(weeks):
+            words = "%s came in, but not every copy was made." % name
+        words += (" That was the last try by itself; John takes it by hand."
+                  if last_try else " The next try is tomorrow at 9:00 AM.")
+        kind, title, rc = "collect-failed", "Season numbers missing", 1
+        print("ERROR: sweep: %s" % words, file=sys.stderr)
+    print("SWEEP: %s" % words)
+    problems = deliver(kind, title, words, severity="info")
+    if problems:
+        print("ERROR: sweep: delivery: %s" % ", ".join(problems),
+              file=sys.stderr)
+    return 1 if problems else rc
 
 
 def _notify_collect_failure(bad, args):
@@ -3401,7 +3609,7 @@ def _cmd_login_check(args):
     """
     import datetime
 
-    from sffl import gameday, outside
+    from sffl import gameday, offseason, outside, season
     from sffl.capture import SessionExpired, capture
     from sffl.notify import deliver
 
@@ -3417,7 +3625,13 @@ def _cmd_login_check(args):
     except SessionExpired:
         now = datetime.datetime.now()
         saved = _saved_kickoffs(args.captures, now)
-        title, body = gameday.signed_out_alert(saved[0] if saved else [], now)
+        try:
+            over = offseason.resting("sunday", season.today(),
+                                     load_league(args.league)) is not None
+        except Exception:               # `sffl rest` has said why
+            over = False
+        title, body = gameday.signed_out_alert(saved[0] if saved else [], now,
+                                               over)
         print("%s\n\n%s" % (title, body))
         failed = deliver("cbs-signed-out", title, body, dry_run=args.dry_run)
         print("ERROR: login check: CBS has signed us out%s"
@@ -4243,6 +4457,7 @@ def main(argv=None):
     chk.add_argument("--team-url", default=DEFAULT_TEAM_URL)
     chk.add_argument("--captures", default="data/captures")
     chk.add_argument("--profile-dir", default="data/browser-profile")
+    chk.add_argument("--league", default=DEFAULT_LEAGUE)
     chk.add_argument("--dry-run", action="store_true",
                      help="check for real, but send nothing")
     chk.set_defaults(func=_cmd_login_check)
@@ -4325,6 +4540,32 @@ def main(argv=None):
                          "(ops/run_alert.sh), so the note doesn't claim a "
                          "digest that may not have gone out")
     co.set_defaults(func=_cmd_collect)
+
+    rest = sub.add_parser(
+        "rest", help="does a scheduled job rest today? Exit 10: yes (the "
+                     "season is over). 0: it works. Offline")
+    rest.add_argument("--job", required=True, choices=SCHEDULED_JOBS)
+    rest.add_argument("--league", default=DEFAULT_LEAGUE)
+    rest.add_argument("--dry-run", action="store_true",
+                      help="leave the JarvisOS line alone")
+    rest.set_defaults(func=_cmd_rest)
+
+    sw = sub.add_parser(
+        "sweep", help="take the season's last numbers when one of the league "
+                      "profile's sweeps is due (reads CBS, never writes)")
+    sw.add_argument("--check-rc", type=int, default=0,
+                    help="how the sign-in check before it ended; nothing is "
+                         "read unless that was 0")
+    sw.add_argument("--league", default=DEFAULT_LEAGUE)
+    sw.add_argument("--profile-dir", default="data/browser-profile")
+    sw.add_argument("--archive", default="~/Archive/fantasy-football-data")
+    sw.add_argument("--data-repo", default="~/Projects/fantasy-football-data")
+    sw.add_argument("--pi-host", default="jeff@pinas")
+    sw.add_argument("--stopped", action="store_true",
+                    help="only tell Jeff that the time limit ended the sweep")
+    sw.add_argument("--dry-run", action="store_true",
+                    help="say what is due; read and send nothing")
+    sw.set_defaults(func=_cmd_sweep)
 
     gl = sub.add_parser(
         "gamelogs",

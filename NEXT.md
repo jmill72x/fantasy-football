@@ -28,13 +28,51 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `1984` passed
+- full_suite: `2140` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: built on `john/jobs-rest-1228` (builds 91 and 95)
+
+Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
+What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
+No plist changed, so nothing needs an install.
+
+- **The dates are in the league profile** (`rest:`, `sweeps:`). `src/sffl/offseason.py` reads
+  them; the season's computed end can only refuse a date, never cause a rest.
+- **The scripts ask `sffl rest --job <job>` first, and only exit code 10 means "rest".** Any
+  other answer, a crash included, lets the job work as always. Keep that shape: a wrong rest in
+  season would silence real alerts.
+- **The 09:00 sign-in check carries the sweeps** (`sffl sweep`): it is the only job that still
+  works and runs on both Wednesdays, and a failed sweep gets a try every morning.
+- **2027-01-31 is the latest day** for Tuesday, Friday and the sign-in check, so a sweep that
+  never works can't keep them on for good. The plan had said 02-28.
+- **A sweep holds each results page against the week's first copy** (`gamelogs.page_doubt`):
+  CBS's pages don't name their week, so one wrong page served 18 times read as "18 of 18".
+  Measured 2026-12-28 on the archive's 23 units (weeks 1 to 15): none refused; each week offered
+  as every other week, 210 of 210 refused, with the week's own copy on file and without it. The
+  first copy, not the newest: a wrong page filed later would refuse the right one. `collect
+  --backfill-weeks` makes the same check. The weekly `--results-week` copies and the backfill's
+  projections pages don't.
+- **A crash or a hang is said too**: fixed words to Jeff, and a kill after three hours. With
+  Playwright's real driver and a stand-in for Chrome that ignores a polite stop, the stand-in was
+  gone 35 seconds later, which is why `ops/run_gameday.sh` waits that long.
+- **Checked** with the real scripts on a scratch home, CBS, the Pi and the data repo being
+  stand-ins: every job on every date in `tests/test_offseason.py`, and all five jobs with the
+  clock on 12-30 word for word the same as on `a2984fec47b728c5c63829a16fe9427331c8ebe0`.
+- **Not checked:** the sweep against the real CBS. Not known: whether CBS still serves every
+  past week in January, and on what day it rolls over.
+- **To look at:** on 01-13 and 01-20 after 09:00, `logs/cbs-login.log` and Jeff's one line; on
+  01-09, that `logs/gameday.log` says the job rests.
+- **Open:** four digests about a finished season still go out (01-08, 01-12, 01-15, 01-19), and
+  a Friday one can be critical. Setting `friday` and `tuesday` to 2027-01-05 ends them, at the
+  price of the earlier copies of the same results.
+- **Open, Jarvis's:** `job-alert` has no title for the kind `season-sweep`, so the lock screen
+  says "New alert".
 
 ## THE SEASON ON ONE PAGE 2026-12-28: in main (1352b62); third review's six lows fixed on `john/season-page-lows-1228` (board 75eacfb5)
 
@@ -162,9 +200,8 @@ the JarvisOS Overview". The file's contract is "Build 53" in the jarvis designs 
 - **Not verified live:** the Control Room half isn't built, and no real job has written yet.
   Not known: what record CBS shows after week 17, or once the site rolls over. The line keeps
   the last record it saw.
-- **Open:** after the jobs are switched off nothing writes the off-season line, so the
-  Control Room drops it 14 days later. John's pick: the Control Room says nothing about
-  Fantasy while no `com.sffl` job is installed. No date to keep, and nothing to build here.
+- **The off-season line** is written by the resting jobs (section above), so it stays until
+  August.
 
 ## CBS browser is installed Google Chrome (2026-12-18)
 
@@ -247,17 +284,9 @@ commands.
   results unit dated 01-15), and again from the Tuesday 2027-01-19 run and sweep 2.
 - **STRIPES ends with week 17** (Tuesday 2027-01-05). The week 18 runs matter only for
   the data.
-- **Sweep 1, Wednesday 2027-01-13:** `collect --backfill-weeks 1-18`. Check that all 18
-  weeks are there.
-- **Sweep 2, Wednesday 2027-01-20:** `collect --backfill-weeks 17-18`, for week 18's
-  stat corrections.
-- **Switching the jobs off (rewritten 2026-12-25, boards 1144b975 and 96e25b4c):** all
-  five, not three. Game-day digest and Sunday alert on Tue 2027-01-05; Friday, Tuesday and
-  then the CBS sign-in check on Wed 2027-01-20, after a good sweep 2. Hard limit
-  2027-02-28. The runbook's "Switching the jobs off" has the reasons and what Vision needs;
-  `tests/test_end_of_season.py` fails when a job in `ops/` has no row there.
-- **The sweeps stay** as the 2026 backstop whether or not the fix lands before
-  2027-01-15; sweep 2 also catches corrections later than that Friday.
+- **The two sweeps** (Wednesday 2027-01-13, weeks 1 to 18; Wednesday 2027-01-20, weeks 17 and
+  18) run by themselves, and the jobs rest by themselves (section "THE JOBS REST AND THE LAST
+  SWEEPS RUN BY THEMSELVES"). They also catch corrections later than Friday 2027-01-15.
 
 ## FLAT-TOP GATE 2026-12-17: in `main` as `d0216b3` (boards 9a89dd35, 32d86573)
 

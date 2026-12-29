@@ -5,6 +5,21 @@ season: 2026
 week1: 2026-09-09            # the Wednesday of NFL week 1; the same date as WEEK1 in ops/run_alert.sh
 trade_deadline: 2026-12-10   # CBS's /rules page; the last day the digest looks for trades
 last_week: 17                # CBS's /rules page: the playoffs are weeks 15 to 17
+# THE OFF-SEASON (src/sffl/offseason.py; the runbook's "The jobs rest by
+# themselves"). `last_day` is the last day each job works; it rests from the
+# next day until `until`. Game day and Sunday serve the lineup, so they end with
+# week 17. The other three rest once every sweep is in, and after 01-31 at the
+# latest. A date that can't be right is ignored and the job works. To have the
+# jobs run all year, take this block out.
+rest:
+  last_day: {gameday: 2027-01-05, sunday: 2027-01-05,
+             tuesday: 2027-01-31, friday: 2027-01-31, login: 2027-01-31}
+  until: 2027-08-01
+# The last copies of the season's numbers, taken by the first 09:00 sign-in
+# check on or after `day`. `weeks` is [first, last]. No sweeps: leave it empty.
+sweeps:
+  - {day: 2027-01-13, weeks: [1, 18]}     # every week, for late corrections
+  - {day: 2027-01-20, weeks: [17, 18]}    # CBS's corrections to week 18
 teams: 12
 budget: 110
 roster_size: 13

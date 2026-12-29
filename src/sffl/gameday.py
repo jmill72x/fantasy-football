@@ -266,17 +266,24 @@ def next_digest(games, now):
     raise AssertionError("a week always holds a digest")
 
 
-def signed_out_alert(games, now):
-    """(title, body) of the alert that says CBS has signed us out."""
-    at = next_digest(games, now)
-    ahead = (at.date() - now.date()).days
-    day = {0: "today", 1: "tomorrow"}.get(ahead, DAY_NAMES[at.weekday()])
-    when = "%s at %s" % (day, at.strftime("%-I:%M %p"))
-    return ("CBS is signed out", "\n".join([
-        "CBS has signed us out. Until you sign in again, the fantasy alerts "
-        "can't read your team, so they come without lineup advice.",
-        "",
-        "The next alert is %s." % when,
+def signed_out_alert(games, now, season_over=False):
+    """(title, body) of the alert that says CBS has signed us out. Once the
+    season is over no lineup hangs on it, only the last sweeps."""
+    if season_over:
+        words = ["CBS has signed us out. No lineup depends on it any more, but "
+                 "the season's last numbers can't come in until you sign in "
+                 "again."]
+    else:
+        at = next_digest(games, now)
+        ahead = (at.date() - now.date()).days
+        day = {0: "today", 1: "tomorrow"}.get(ahead, DAY_NAMES[at.weekday()])
+        words = ["CBS has signed us out. Until you sign in again, the fantasy "
+                 "alerts can't read your team, so they come without lineup "
+                 "advice.",
+                 "",
+                 "The next alert is %s at %s."
+                 % (day, at.strftime("%-I:%M %p"))]
+    return ("CBS is signed out", "\n".join(words + [
         "",
         "To sign in, on the Mac mini's own screen: paste the line below into "
         "Terminal, log in to CBS in the window that opens, then press Return "

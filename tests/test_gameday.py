@@ -144,6 +144,22 @@ def test_the_alerts_exact_words():
         "./.venv/bin/python ops/cbs_login.py")
 
 
+def test_the_words_once_the_season_is_over():
+    # No "next alert": Sunday's and the game days' have stopped by then.
+    title, body = gameday.signed_out_alert([], FRIDAY, season_over=True)
+    assert title == "CBS is signed out"
+    assert body == (
+        "CBS has signed us out. No lineup depends on it any more, but the "
+        "season's last numbers can't come in until you sign in again.\n"
+        "\n"
+        "To sign in, on the Mac mini's own screen: paste the line below into "
+        "Terminal, log in to CBS in the window that opens, then press Return "
+        "in Terminal.\n"
+        "\n"
+        "cd ~/Projects/fantasy-football && "
+        "./.venv/bin/python ops/cbs_login.py")
+
+
 # --- sffl login-check -------------------------------------------------------
 
 @pytest.fixture
@@ -289,6 +305,7 @@ if [ "$1" != "-I" ] || [ "$xcrun_nocache" != "1" ]; then exit 99; fi
 if [ "$2" = "-c" ]; then echo "16 16"; exit 0; fi
 echo "$*" >> "$STUB_LOG"
 if [ "$4" = "login-check" ]; then exit "${LOGIN_RC:-0}"; fi
+if [ "$4" = "sweep" ]; then exit "${SWEEP_RC:-0}"; fi
 if [ "$4" = "kickoffs" ]; then exit "${DUE_RC:-0}"; fi
 if [ "$4" = "injuries-fetch" ]; then exit 1; fi
 if [ "$4" = "alert" ]; then exit "${ALERT_RC:-0}"; fi
@@ -335,17 +352,27 @@ def script(tmp_path):
 def test_the_login_job_runs_the_check_and_keeps_its_exit_code(script, rc):
     r, calls = script("login", LOGIN_RC=str(rc))
     assert r.returncode == rc, r.stderr
-    assert calls == {"login-check": []}
+    assert calls == {"rest": ["--job", "login"], "login-check": [],
+                     "sweep": ["--check-rc", str(rc)]}
     assert "=== run_gameday login finished, exit %d " % rc in r.stderr
     _r, calls = script("login", "--dry-run")
-    assert calls == {"login-check": ["--dry-run"]}
+    assert calls == {"rest": ["--job", "login", "--dry-run"],
+                     "login-check": ["--dry-run"],
+                     "sweep": ["--check-rc", "0", "--dry-run"]}
+
+
+@pytest.mark.parametrize("rc,sweep_rc,code", [(0, 1, 1), (3, 1, 3), (4, 0, 4)])
+def test_a_failed_sweep_shows_unless_the_check_failed_first(script, rc,
+                                                            sweep_rc, code):
+    r, _calls = script("login", LOGIN_RC=str(rc), SWEEP_RC=str(sweep_rc))
+    assert r.returncode == code
 
 
 @pytest.mark.parametrize("rc", [0, 4])
 def test_no_digest_starts_unless_one_is_due(script, rc):
     r, calls = script("digest", DUE_RC=str(rc))
     assert r.returncode == rc, r.stderr
-    assert calls == {"kickoffs": ["--due"]}
+    assert calls == {"rest": ["--job", "gameday"], "kickoffs": ["--due"]}
 
 
 def test_a_due_digest_is_the_sunday_one_under_todays_name(script):

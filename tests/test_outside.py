@@ -580,15 +580,22 @@ def test_after_the_season_the_quiet_line_stands(folder, tmp_path, monkeypatch):
 
 # --- the scripts themselves, on a scratch home ------------------------------
 #
-# run_alert.sh and run_gameday.sh run for real, and so does `sffl alert` and
-# `sffl login-check` inside them. Only these are stand-ins: the week number,
-# the injury fetch, collect, the pages CBS serves, the clock, and `job-alert`.
+# run_alert.sh and run_gameday.sh run for real, and so do `sffl alert`,
+# `sffl login-check`, `sffl rest` and `sffl sweep` inside them. Only these are
+# stand-ins: the week number, the injury fetch, collect, the pages CBS serves,
+# the clock, and `job-alert`. RIG_LIGHT=1 keeps only `rest` real; the calls
+# that were not run are in $STUB_LOG.
 
 RIG = r'''
-import datetime, json, os, shutil, sys
+import copy, datetime, functools, json, os, re, shutil, sys, time
+import yaml
 rig = json.load(open(os.environ["RIG"]))
 sys.path.insert(0, rig["src"])
 from sffl import capture, cli, notify, outside, season
+# The column maps are read again for every page: 95% of a sweep's time here.
+parsed = functools.lru_cache(None)(yaml.safe_load)
+yaml.safe_load = lambda s: copy.deepcopy(
+    parsed(s.read() if hasattr(s, "read") else s))
 now = datetime.datetime.fromisoformat(rig["now"])
 outside._now = cli._eastern_now = lambda: now
 season.today = lambda: now.date()
@@ -604,18 +611,31 @@ def fake(urls, out_dir, profile_dir, **kw):
     (name, url), = urls.items()
     if rig["signed_out"]:
         raise capture.SessionExpired("the sign-in page")
+    with open(os.path.expanduser("~/cbs.log"), "a") as fh:
+        fh.write(url + "\n")
+    if re.search(os.environ.get("RIG_FAIL") or "^$", url):
+        raise capture.CaptureError("a slow page")
+    if re.search(os.environ.get("RIG_HANG") or "^$", url):
+        time.sleep(60)
     os.makedirs(out_dir, exist_ok=True)
     dest = os.path.join(out_dir, name + ".txt")
-    shutil.copy(os.path.join(rig["pages"], name + ".txt"), dest)
-    shutil.copy(os.path.join(rig["pages"], name + ".icons.json"),
-                dest[:-4] + ".icons.json")
+    week = re.search(r"/(\d+):p/standard/stats", url)
+    own = os.path.join(rig["pages"], "wk" + week.group(1) if week else "",
+                       name + ".txt")
+    shutil.copy(own if os.path.exists(own)
+                else os.path.join(rig["pages"], name + ".txt"), dest)
+    if kw.get("icons"):
+        shutil.copy(os.path.join(rig["pages"], name + ".icons.json"),
+                    dest[:-4] + ".icons.json")
     return {url: dest}
 capture.capture = fake
+if "RIG_SWEEP_S" in os.environ:
+    cli.SWEEP_READING_S = float(os.environ["RIG_SWEEP_S"])
 sys.exit(cli.main(sys.argv[1:]))
 '''
 
 JOB_ALERT = '''#!/bin/bash
-cat > /dev/null
+{ echo "$*"; cat; echo; } >> "$HOME/alerts.log"
 echo '{"send_ntfy": false, "discord": "off", "reached": true}'
 case "$*" in *--dry-run*) exit 3 ;; esac
 '''
@@ -638,10 +658,13 @@ def home(tmp_path):
     _exe(tmp_path / "rig.py", RIG)
     _exe(root / ".venv" / "bin" / "python", STUB.replace(
         'echo "16 16"', 'echo "$RIG_WEEK $RIG_WEEK"').replace(
-        'echo "$*" >> "$STUB_LOG"', 'case "$4" in alert|login-check) shift 3; '
-        'exec "$RIG_PY" -I "$RIG_MAIN" "$@" ;; esac'))
+        'echo "$*" >> "$STUB_LOG"',
+        'if [ "$4" = rest ] && [ -n "$REST_RC" ]; then exit "$REST_RC"; fi\n'
+        'case "$4/$RIG_LIGHT" in rest/*|alert/|login-check/|sweep/) shift 3; '
+        'exec "$RIG_PY" -I "$RIG_MAIN" "$@" ;; esac\n'
+        'echo "$*" >> "${STUB_LOG:-/dev/null}"'))
     _exe(tmp_path / "bin" / "date", '#!/bin/bash\nif [ "$1" = "+%A" ]; then '
-         'echo Friday; else exec /bin/date "$@"; fi\n')
+         'echo "${FAKE_DAY:-Friday}"; else exec /bin/date "$@"; fi\n')
     where = tmp_path / "home"
     _exe(where / "Projects/.worktrees/jarvis-release/bin/job-alert", JOB_ALERT)
     folder = where / ".local/state/jarvis-os/outside"
@@ -695,6 +718,9 @@ def home(tmp_path):
 
     run.folder = folder
     run.root = root
+    run.home = where
+    run.pages = pages
+    run.bin = tmp_path / "bin"
     return run
 
 
@@ -740,8 +766,9 @@ def test_the_scripts_leave_the_line(home):
     home("run_gameday.sh", "login", now=datetime.datetime(2026, 12, 31, 9, 1))
     assert _said(home)[0].startswith("CBS is signed in again.")
     home("run_alert.sh", "tuesday", week=18, signed_out=True,
-         now=datetime.datetime(2027, 2, 9, 16, 50))
+         now=datetime.datetime(2027, 1, 12, 16, 50))
     assert _said(home) == ["The 2026 season is over. Next up: the 2027 draft."]
+    # From the day after the last sweep the job rests (test_offseason.py).
 
 
 def test_the_scripts_exit_and_print_the_same_whatever_the_line_does(home):

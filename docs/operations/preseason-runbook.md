@@ -73,7 +73,7 @@ recreate it with `./.venv/bin/python ops/cbs_login.py`.
 | The days after the auction | Prices, bids, TQB map, out-of-sample check, refit (steps 11 and 12) |
 | Before week 1 | In-season switch-over (step 13) |
 | Every week in season | Collect and archive: automatic with each alert run; check it ran (below) |
-| After the last week, before CBS rolls over | Season results, then the curves decision (step 6). Switch the jobs off ("Switching the jobs off", below) |
+| After the last week, before CBS rolls over | Season results, then the curves decision (step 6). The last sweeps run and the jobs rest by themselves ("End of season", below) |
 
 ## Season-bound values
 
@@ -88,6 +88,7 @@ Each one is a 2026 value in code or a script. **The first three warn when they'r
 | TQB starter map | `DEFAULT_TQB_STARTERS`, `src/sffl/fit.py:25` | `identity/tqb-2025-starters.yaml` | Read only with `--prices`. Step 11 writes the 2027 map after the auction | Its own guard: `--prices` refuses a map whose `season:` isn't `--year` |
 | Market model | the `--market` flag | `market/2026.yaml` | Use it as is before the 2027 auction (step 7); fit `market/2027.yaml` after it (step 12) | Prints its `CROSS-SEASON apply` note, by design |
 | Calibration curves | `--curves` everywhere; `ops/run_alert.sh`'s `--curves` line | `calibration/2025.yaml` | Step 6 | No |
+| Rest and sweep dates | `rest:` and `sweeps:` in the league profile | rest from 2027-01-06 and by 2027-02-01, to 2027-08-01; sweeps 01-13 and 01-20 | Step 2, with the rest of the profile | Yes, in each job's `.err`: last season's dates under a new `season:` are refused, and the jobs work as always |
 | CBS parse season | `season=2026` default in `cbs_weekly.parse` | 2026 | CLI callers pass the league profile's season, so step 2 covers it | Through the league profile |
 
 **What "stale" means.** A value is stale when the season it's for is older than the
@@ -132,7 +133,8 @@ Check the league's settings on CBS for any change since last season.
 - **No change:** copy `leagues/sffl/2026.yaml` to `leagues/sffl/2027.yaml`, set
   `season: 2027` and `trade_deadline` (CBS's `/rules` page; last season's date is ignored,
   so the Tuesday digest would suggest trades all year), check `last_week` (the week of the
-  league's final, same page: the Overview line ends the season there), and point `DEFAULT_LEAGUE` (`src/sffl/cli.py:32`) at it. The alert job
+  league's final, same page: the Overview line ends the season there), set the dates in
+  `rest` and `sweeps` ("The jobs rest by themselves", below), and point `DEFAULT_LEAGUE` (`src/sffl/cli.py:32`) at it. The alert job
   passes no `--league`, so the default is what it uses. Until this is done, a `--year 2027`
   run and every alert from 2027-03-01 print `STALE SEASON VALUE` for the profile (above).
   `tests/test_season.py` checks that the default profile's `season:` matches the year in
@@ -367,8 +369,8 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   `expect_tokens` guards refuse them loudly. A dry run still captures, so it overwrites
   `data/captures/` and re-runs the injury fetch (a `claude -p` call). It collects nothing
   (below); the scheduled runs have already kept their own pages.
-- The launchd jobs and their schedules are Vision's. The season's end took all five out of
-  `~/Library/LaunchAgents`: ask through Jarvis for every `ops/*.plist` to be put back.
+- The launchd jobs stay installed all year and work again from the profile's `until` date
+  (2027-08-01). Check that all five are there: `launchctl list | grep com.sffl`.
 
 ## Collect and archive, every week in season
 
@@ -439,29 +441,44 @@ relies on these alone.
   computed week is 19, the clamp made it 18, and the job took week 17 again. Now, once
   the computed week passes 18, Friday takes week 18 (`tests/test_run_alert.py`,
   `test_the_weeks_around_the_end_of_the_season`). For 2026 that is Friday 2027-01-15,
-  if the change is on main by then; the sweeps below stay as the backstop either way.
+  and the sweeps below take it again.
   The STRIPES season itself ends with week 17 (Tuesday 2027-01-05), so the week 18 runs
   matter only for the data.
-- **Two sweeps, before CBS rolls over** (the 2026 plan). Sweep 1 on Wednesday 2027-01-13
-  takes every week, which picks up late stat corrections. Check afterwards that all 18
-  weeks are there:
-  ```bash
-  PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 1-18 \
-    --league leagues/sffl/2026.yaml
-  ls ~/Archive/fantasy-football-data/<season>/cbs-weekly/
-  ```
-  Sweep 2 on Wednesday 2027-01-20 takes the last two weeks again, after CBS's stat
-  corrections for week 18 have landed:
-  ```bash
-  PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 17-18 \
-    --league leagues/sffl/2026.yaml
-  ```
-  On 2026-12-15 the archive held the results pages for every week from 1 to 14.
-  `--league` names the season the sweep is filed under, so it stays right even after
-  `DEFAULT_LEAGUE` has moved to 2027. A sweep on or after 2027-03-01 prints a
-  `STALE SEASON VALUE` banner for that profile: expected for this sweep, and it still runs.
-  If it can't wait for CBS, also convert the pages to game logs (step 6) while the
-  site still serves the per-player game logs as a cross-check.
+- **Two sweeps, before CBS rolls over. They run by themselves** (since 2026-12-28, `sffl
+  sweep`): the days and weeks are the `sweeps` list in the league profile, for 2026
+  Wednesday 2027-01-13 (weeks 1 to 18, for late stat corrections) and Wednesday 2027-01-20
+  (weeks 17 and 18, for CBS's corrections to week 18).
+  - **The 09:00 sign-in check carries them** (`ops/run_gameday.sh login`). It is the only job
+    that still works and runs on both days, it runs again the next morning if one fails, and
+    it has just seen that CBS is signed in. No other job uses the browser until 11:45.
+  - Jeff gets one line after each: `Weeks 1 to 18 are in: 18 of 18 results.` A sweep that
+    didn't get everything says so (`Weeks 1 to 18 are not all in: 17 of 18 results. The next
+    try is tomorrow at 9:00 AM.`), exits 1, and the next morning reads only what is missing.
+    `logs/cbs-login.log` names the weeks and pages, and why each was refused.
+  - A sweep counts as done when every week's four results pages are in the archive and both
+    copies were made. The record is `data/cache/season-sweeps.json`; delete it to sweep again.
+  - **A page that can't be that week's is refused, and nothing of the week is filed.** CBS's
+    results pages don't name their week, so each is held against the week's first copy, the
+    one its own job made (`gamelogs.page_doubt`): the teams' opponents, how many players played (within 10%) and
+    their points. A week with no earlier copy must have other opponents than every other week,
+    about as many players, and no more than twice the points. A page on which nobody has played is CBS after it has rolled
+    over. If the first copy is the wrong one, `collect --results-week <week>` files the week
+    without this check and `gamelogs` then uses it, but the sweep still counts it as missing.
+  - It stops reading after two hours and files what it has. After three hours it is killed,
+    and Jeff's line says it stopped before it finished.
+  - **By hand,** when the last try has failed (Jeff's alert says so), or after the 09:00 check
+    has finished on any day. Never beside a job: they share one browser profile. It makes the
+    same check, and names a refused week as `COLLECT FAILED check`.
+    ```bash
+    PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 1-18 \
+      --league leagues/sffl/2026.yaml
+    ls ~/Archive/fantasy-football-data/<season>/cbs-weekly/
+    ```
+    `--league` names the season it is filed under, so it stays right after `DEFAULT_LEAGUE`
+    has moved to 2027. On or after 2027-03-01 it prints a `STALE SEASON VALUE` banner for
+    that profile: expected, and it still runs.
+  - If CBS is about to roll over, also convert the pages to game logs (step 6) while the
+    site still serves the per-player game logs as a cross-check.
 - Archive, verify both copies, and add the season to the private data repo
   (`jmill72x/fantasy-football-data`).
 - **The season on one page, on the Wednesday after the last STRIPES week** (2027-01-06 for
@@ -506,14 +523,17 @@ relies on these alone.
   cp logs/{alert-tuesday,alert-friday,alert-sunday,gameday}.{log,err} "$DATA/$SNAP/logs/" &&
   for f in "$DATA/$SNAP"/logs/*; do cmp "logs/$(basename "$f")" "$f"; done
   ```
-  If that printed nothing, all eight files are there and the same. Then, in the same
-  terminal, add them to the manifest, sorted by path, and check it:
+  If that printed nothing, all eight files are there and the same. Then add them to the
+  manifest, sorted by path, and check it. This block stands alone, so any terminal will do:
   ```bash
-  cd "$DATA" && shasum -a 256 ./$SNAP/logs/* >> MANIFEST.sha256 &&
+  cd ~/Projects/fantasy-football-data && SNAP=2026/sffl/snapshot-2027-01-06 &&
+  shasum -a 256 ./$SNAP/logs/* >> MANIFEST.sha256 &&
   LC_ALL=C sort -k 2 -o MANIFEST.sha256 MANIFEST.sha256 &&
+  grep -c "$SNAP/logs/" MANIFEST.sha256
   shasum -a 256 -c MANIFEST.sha256 | grep -v ': OK$'
   ```
-  - The check prints nothing when every file matches. Run each block once.
+  - The count must be 8, and nothing else may print. A count of 16 means the block ran
+    twice.
   - Make the page again from the copy, with the same `--finish`, `--logs` on the new folder
     and `--out` on a scratch folder. `cmp` must find it the same as the first page (made on
     the same day, because the page prints its date).
@@ -522,41 +542,39 @@ relies on these alone.
     refuses to commit while the manifest holds lines it didn't write
     (`docs/operations/in-season-alerting.md`, `COLLECT FAILED commit`).
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
-- Switch the jobs off on two days, the first before the sweeps: the next section.
+- Nothing to switch off: the jobs rest by themselves (the next section).
 
-### Switching the jobs off
+### The jobs rest by themselves
 
-Five jobs, in the order they stop. The dates are the 2026 season's; for another season,
-count from its last STRIPES week. Every scheduled job in `ops/` needs a row here
+Since 2026-12-28 (`src/sffl/offseason.py`). Nobody switches a job off in January or on in
+August. Each job works up to its last day in the league profile (`rest: last_day:`) and works
+again from `until`. Every scheduled job in `ops/` needs a row here
 (`tests/test_end_of_season.py`).
 
-| # | Job | Last useful run | Switch off | Why then |
+| # | Job | Name in the profile | 2026: last day | Why then |
 |---|---|---|---|---|
-| 1 | `com.sffl.gameday` | Sat 2027-01-02 | Tue 2027-01-05 | It exists for Jeff's lineup, and STRIPES ends with week 17. Left on, it can send a critical alert for a Saturday game in week 18 (01-09) |
-| 2 | `com.sffl.alert.sunday` | Sun 2027-01-03 | Tue 2027-01-05 | The same, and it collects no results. Left on, it sends a critical alert on 01-10 and 01-17 |
-| 3 | `com.sffl.alert.friday` | Fri 2027-01-15 | Wed 2027-01-20, after sweep 2 | It takes week 17's corrected results on 01-08 and week 18's on 01-15 |
-| 4 | `com.sffl.alert.tuesday` | Tue 2027-01-19 | Wed 2027-01-20, after sweep 2 | It takes week 17's results on 01-05, the day the season ends, and week 18's on 01-12 and 01-19 |
-| 5 | `com.sffl.cbs-login` | Wed 2027-01-20, 09:00 | Wed 2027-01-20, last, after sweep 2 | A sweep reads CBS with the saved sign-in, and nothing else notices a sign-out between digests |
+| 1 | `com.sffl.gameday` | `gameday` | Tue 2027-01-05 | It exists for Jeff's lineup, and STRIPES ends with week 17 |
+| 2 | `com.sffl.alert.sunday` | `sunday` | Tue 2027-01-05 | The same, and it collects no results |
+| 3 | `com.sffl.alert.friday` | `friday` | The day the last sweep is done, from 01-20; at the latest Sun 2027-01-31 | It takes week 17's corrected results on 01-08 and week 18's on 01-15 |
+| 4 | `com.sffl.alert.tuesday` | `tuesday` | The same | It takes week 17's results on 01-05, and week 18's on 01-12 and 01-19 |
+| 5 | `com.sffl.cbs-login` | `login` | The same | It carries the sweeps, and it notices a sign-out |
 
-- **Between the last STRIPES week and sweep 2,** only the Tuesday and Friday jobs and the
-  sign-in check have work. The sweeps take the same results again, but they are run by
-  hand, so the two jobs are the backstop. The price is four digests after the
-  season has ended (01-08, 01-12, 01-15 and 01-19).
-- **The sign-in check waits for a good sweep 2,** not for the date: `COLLECT DONE`, no
-  failed step. If the sweep slips, the check stays on. It is silent while CBS is signed in.
-- **Run a sweep after the 09:00 check has finished,** never beside a job: they share one
-  browser profile.
-- **The hard limit is 2027-02-28.** From 03-01 every digest opens with
-  `!! STALE SEASON VALUES`.
-- **The Overview line** reads as old from Sunday noon to Tuesday once the Sunday job is
-  off, because the Friday line still expects a Sunday digest.
-
-**For Vision** (through Jarvis, with Jeff's OK for each day):
-
-1. Tue 2027-01-05, before Wed 01-06 11:45: `com.sffl.gameday` and `com.sffl.alert.sunday`.
-2. Wed 2027-01-20, once John says sweep 2 is good, and before Fri 01-22 16:45:
-   `com.sffl.alert.friday`, `com.sffl.alert.tuesday`, then `com.sffl.cbs-login`.
-
-Unload each one while it isn't running, and take its plist out of `~/Library/LaunchAgents`.
-A plist left there loads again at the next login, and `job-status` and `missed-runs` report
-it as not loaded. The copies in `ops/` stay for step 13.
+- **A resting run** writes one line in its log (`The season is over: the sunday job rests
+  until 2027-08-01. Nothing is sent.`), keeps the Overview line fresh, sends nothing and exits
+  0. So `job-status` and the missed-runs check, which go by the log's age and the exit code,
+  stay green.
+- **A job rests only on dates read from the file.** A missing or odd date, one before the
+  season's end, last season's dates under a new `season:`, a file that can't be read or a
+  crash: the job works as always, with one `WARN: can't tell whether the <job> job rests` line
+  in its `.err`. `sffl rest --job sunday --dry-run` shows what a job would do today (exit 10:
+  it rests).
+- **Tuesday, Friday and the sign-in check wait for the sweeps**, because a sweep that failed
+  needs the sign-in and a next try. The latest day is 2027-01-31: that gives the last sweep 12
+  mornings and still ends a finished season's digests in January. A sweep can still be run by
+  hand after it.
+- **The price is four digests about a finished season** (01-08, 01-12, 01-15 and 01-19). A
+  Friday one can still be critical. To end them, set `friday` and `tuesday` to 2027-01-05:
+  the sweeps take the same results, and what is lost is their earlier copies.
+- **August is loud on purpose.** From `until` the jobs work again, and until steps 2 and 13
+  are done every digest opens with `!! STALE SEASON VALUES`.
+- **To keep the jobs running all year,** take the `rest` block out of the profile.

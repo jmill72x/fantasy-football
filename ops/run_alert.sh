@@ -85,8 +85,8 @@ PY=./.venv/bin/python
 # finish and release its index.lock, then logs and re-raises. A signal that
 # lands between the fork and `CHILD=$!` is held (`PENDING`, the first one
 # bash handles) and acted on once the child's pid is known, so it can never
-# miss the child. The short `$(...)` week computation stays in the
-# foreground. A SIGKILL itself can never be logged, and neither can a stop
+# miss the child. The off-season check and the `$(...)` week computation are
+# short and stay in the foreground. A SIGKILL itself can never be logged, and neither can a stop
 # that outlasts ExitTimeOut.
 if [ -n "$DRY_RUN_FLAG" ]; then RUN_MODE="dry run"; else RUN_MODE="live"; fi
 run_stamp() {
@@ -173,6 +173,15 @@ case "${SFFL_STOP_WAIT_S:-10}" in
     [0-9]|1[0-5]) STOP_WAIT_S="${SFFL_STOP_WAIT_S:-10}" ;;
     *) echo "WARN: SFFL_STOP_WAIT_S is not a whole number of seconds from 0 to 15; using 10" >&2 ;;
 esac
+
+# AFTER THE SEASON THIS JOB RESTS BY ITSELF (2026-12-28, src/sffl/offseason.py):
+# from the day after its `last_day` in the league profile until `until` a run
+# writes one log line, keeps the JarvisOS line fresh, sends nothing and exits 0.
+# Only the answer 10 means "rest". A crash, a missing date or one that can't be
+# right is any other code, and the run goes on as always. Offline and under a
+# second, so it stays in the foreground, like the week computation.
+"$PY" -I ops/run_module.py sffl.cli rest --job "$KIND" $DRY_RUN_FLAG
+if [ $? -eq 10 ]; then exit 0; fi
 
 # THE INJURY FEED. Since the StatsDeck switch the alert's injuries come from
 # `sffl injuries-fetch` (nflverse, Sleeper and ESPN's public feed; see

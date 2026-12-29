@@ -3,7 +3,9 @@
 # One argument:
 #
 #   login    every day at 09:00: is CBS still signed in? One page read; Jeff
-#            gets one alert when it isn't (`sffl login-check`).
+#            gets one alert when it isn't (`sffl login-check`). In January it
+#            then takes the season's last numbers, once per sweep in the league
+#            profile (`sffl sweep`). On every other day that does nothing.
 #   digest   Wednesday to Saturday at 11:45, 15:15 and 18:45: is today's extra
 #            digest due now? The answer comes from the last saved team page,
 #            offline (`sffl kickoffs --due`), and is no on most days. When it
@@ -32,11 +34,38 @@ run_stamp() {
 }
 
 run_stamp started
+
+# After the season both rest by themselves; only 10 means "rest" (see the same
+# step in run_alert.sh). $DRY_RUN_FLAG is unquoted on purpose, here and below:
+# empty contributes no word.
+JOB="$MODE"
+if [ "$MODE" = "digest" ]; then JOB="gameday"; fi
+"$PY" -I ops/run_module.py sffl.cli rest --job "$JOB" $DRY_RUN_FLAG
+if [ $? -eq 10 ]; then
+    run_stamp "finished, exit 0"
+    exit 0
+fi
+
 case "$MODE" in
     login)
-        # Unquoted on purpose: empty contributes no word (see run_alert.sh).
         "$PY" -I ops/run_module.py sffl.cli login-check $DRY_RUN_FLAG
-        RC=$? ;;
+        RC=$?
+        # The alarm run_alert.sh's injury fetch uses: a hung page must not hold
+        # Chrome's profile until the 16:45 job. It kills Python (exit 142), and
+        # Playwright's driver then closes Chrome, by force after 30 s. The
+        # wait is for that: launchd ends whatever is left when this exits.
+        /usr/bin/perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!\n"' \
+            "${SFFL_SWEEP_TIMEOUT_S:-10800}" \
+            "$PY" -I ops/run_module.py sffl.cli sweep --check-rc "$RC" $DRY_RUN_FLAG
+        SWEEP_RC=$?
+        if [ "$SWEEP_RC" -eq 142 ]; then
+            echo "ERROR: the sweep ran too long and was killed" >&2
+            sleep "${SFFL_SWEEP_GRACE_S:-35}"
+            "$PY" -I ops/run_module.py sffl.cli sweep --stopped $DRY_RUN_FLAG
+            SWEEP_RC=$?
+        fi
+        # The check's own answer wins the exit code.
+        if [ "$RC" -eq 0 ]; then RC="$SWEEP_RC"; fi ;;
     digest)
         "$PY" -I ops/run_module.py sffl.cli kickoffs --due
         RC=$?

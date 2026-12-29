@@ -21,12 +21,12 @@ the hole warning ("you will be a man short"); the shopping list moved to Tuesday
 Built 2026-12-23 (board 16e1b6e7), after CBS signed us out and two digests went out with
 no advice. Their LaunchAgents are `ops/com.sffl.cbs-login.plist` and
 `ops/com.sffl.gameday.plist`; `launchctl list | grep com.sffl` shows whether they are
-loaded. When each job stops for the off-season: the preseason runbook, "Switching the jobs
-off".
+loaded. When each job rests for the off-season: the preseason runbook, "The jobs rest by
+themselves".
 
 | Command | When it should fire | What it does |
 |---|---|---|
-| `ops/run_gameday.sh login` | every day at 09:00 | `sffl login-check`: opens the CBS team page once. Signed in: one line in the log, no alert. Signed out: one alert with the next digest's time and the login command, again each morning until it's fixed |
+| `ops/run_gameday.sh login` | every day at 09:00 | `sffl login-check`: opens the CBS team page once. Signed in: one line in the log, no alert. Signed out: one alert with the next digest's time and the login command, again each morning until it's fixed. Then `sffl sweep`, which takes the season's last numbers on two days in January and does nothing on any other (the runbook, "End of season"). It is killed after three hours |
 | `ops/run_gameday.sh digest` | Wednesday to Saturday at 11:45, 15:15 and 18:45 | `sffl kickoffs --due`: reads the last saved team page, offline. On most days nothing is due. When it is, runs `ops/run_alert.sh sunday` headed by today's name |
 
 `login-check` exits 0 when signed in, **3** when signed out and **4** when CBS gave no
@@ -179,9 +179,8 @@ stay silent). From 2027-03-01, a run still on 2026's values opens the digest wit
 `!! STALE SEASON VALUES`, one line per value with its runbook step, and exits non-zero;
 the digest still goes out. The same run's `sffl collect` prints the warning too and still
 files its unit, under the profile's season, so a unit collected that way may need moving
-by hand once the values are fixed. If the alert jobs stay loaded through the off-season,
-every run from March 1 carries the banner until steps 2 and 13 are done (or Vision unloads
-the jobs).
+by hand once the values are fixed. The jobs rest from January to the end of July, so the
+banner first shows on a scheduled run in August, until steps 2 and 13 are done.
 
 ## How an alert reaches Jeff
 
@@ -206,6 +205,7 @@ for the three digests and for a failed collection:
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
 | Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
+| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. A sweep that failed goes as `collect-failed` |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
 | CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
 
@@ -249,8 +249,10 @@ projection.
   a missed job shows as old.
 - **"Won week 16"** compares the record on the team page with the last one kept in
   `data/cache/outside-line.json`. With no earlier record it gives the record alone.
-- **After the season** it says the season is over, for as long as a digest runs to write it.
-  The Control Room drops a file 14 days old, so the line goes two weeks after the unload.
+- **After the season** a resting job writes "The season is over. The jobs rest until August."
+  each time it runs, good for 72 hours, with his final record when it was kept. While
+  Tuesday and Friday still work, a third line says so, and their own digests write "The 2026
+  season is over. Next up: the 2027 draft."
 
 ## "I got no alert"
 

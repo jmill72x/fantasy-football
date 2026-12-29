@@ -41,6 +41,7 @@ scratch folder, never in the public repo.
 """
 
 import csv
+import functools
 import os
 import re
 
@@ -73,12 +74,31 @@ POSITIONS = ("RB", "WR", "TE", "TQB", "DST", "K")
 DID_NOT_PLAY = "-"
 BYE = "BYE"
 
+# How far a new copy of a week may be from an earlier one (`page_doubt`).
+# Measured 2026-12-28 on the eight weeks of 2026 with two copies: no opponent,
+# no player and no point total differed. Between two weeks at least 96% of the
+# opponents and 38% of the point totals did.
+PLAYED_TOLERANCE = 0.10
+POINTS_TOLERANCE = 0.25
+# With no earlier copy: how far outside the other weeks' range the number of
+# players may be. They ran from 310 to 386; the season so far had 559.
+RANGE_TOLERANCE = 0.25
+
 _UNIT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9-]+$")
 _WEEK_DIR_RE = re.compile(r"^wk(\d{2})$")
 
 
 def results_file(group):
     return "results-%s.txt" % group
+
+
+def complete_units(week_dir):
+    """The names of a week's units that hold all four results pages, oldest
+    first."""
+    return [u for u in sorted(os.listdir(week_dir))
+            if _UNIT_RE.match(u) and all(
+                os.path.isfile(os.path.join(week_dir, u, results_file(g)))
+                for g in GROUPS)]
 
 
 def find_results_units(season_dir):
@@ -93,10 +113,7 @@ def find_results_units(season_dir):
         if not m:
             continue
         week_dir = os.path.join(season_dir, name)
-        units = [u for u in sorted(os.listdir(week_dir))
-                 if _UNIT_RE.match(u) and all(
-                     os.path.isfile(os.path.join(week_dir, u, results_file(g)))
-                     for g in GROUPS)]
+        units = complete_units(week_dir)
         if units:
             out[int(m.group(1))] = os.path.join(week_dir, units[-1])
     return out
@@ -206,6 +223,129 @@ def parse_results_page(path, group, week, profile_path=RESULTS_PROFILE,
             row[col] = p.stats.get(col, 0.0)
         rows.append(row)
     return rows, byes, skipped
+
+
+@functools.lru_cache(maxsize=None)
+def _read_unit(folder, week, season):
+    """{group: ({CBS id: points} of who played, every row)} of the pages in
+    `folder`. A page that is missing is left out; one that can't be read, or on
+    which nobody played, is the kind of error instead: the parser's own words
+    can quote a row. Read once per run: a unit never changes once it is there.
+    """
+    out = {}
+    for group in GROUPS:
+        path = os.path.join(folder, results_file(group))
+        if not os.path.isfile(path):
+            continue
+        try:
+            rows = parse_results_page(path, group, week, season=season)[0]
+            out[group] = ({r["player_id"]: r["cbs_fpts"] for r in rows},
+                          cbs_weekly.parse(path, group, week,
+                                           profile_path=RESULTS_PROFILE,
+                                           season=season))
+            if not rows:
+                out[group] = "nobody on it has played"
+        except (OSError, ValueError) as exc:
+            out[group] = "it doesn't read as a results page (%s)" \
+                % type(exc).__name__
+    return out
+
+
+def _opponents_differ(a, b):
+    """(teams with another opponent, teams on both pages)."""
+    pages = {"a": a, "b": b}
+    return (len(cbs_weekly.week_conflicts(pages)),
+            cbs_weekly.shared_team_count(pages))
+
+
+def page_doubt(page, earlier, others):
+    """Why `page` can't be the week it was asked for, or "".
+
+    CBS's results pages don't name their week, so a page is held against what
+    is already on file, each a `_read_unit` entry: `earlier`, the same week's
+    first copy, or without one `others`, {week: page} of the other weeks.
+    """
+    points, rows = page
+    if earlier:
+        old, old_rows = earlier
+        differ, shared = _opponents_differ(old_rows, rows)
+        if differ > cbs_weekly.WEEK_MISMATCH_RATIO * shared or not shared:
+            return ("another week's page: %d of %d teams have another "
+                    "opponent than in the earlier copy" % (differ, shared))
+        if abs(len(points) - len(old)) > PLAYED_TOLERANCE * len(old):
+            return ("%d players on it have played, %d in the earlier copy"
+                    % (len(points), len(old)))
+        both = set(points) & set(old)
+        changed = sum(points[i] != old[i] for i in both)
+        if changed > POINTS_TOLERANCE * len(both) or not both:
+            return ("%d of %d players have other points than in the earlier "
+                    "copy" % (changed, len(both)))
+        return ""
+    for week, (_points, other_rows) in sorted(others.items()):
+        differ, shared = _opponents_differ(other_rows, rows)
+        if shared and differ <= cbs_weekly.WEEK_MISMATCH_RATIO * shared:
+            return "it has week %d's opponents" % week
+    if others:
+        counts = [len(p) for p, _rows in others.values()]
+        if not (min(counts) * (1 - RANGE_TOLERANCE) <= len(points)
+                <= max(counts) * (1 + RANGE_TOLERANCE)):
+            return ("%d players on it have played, %d to %d in the other weeks"
+                    % (len(points), min(counts), max(counts)))
+        if sum(points.values()) > 2 * max(sum(p.values())
+                                          for p, _rows in others.values()):
+            return "its points are more than twice any other week's"
+    return ""
+
+
+def unit_doubts(folder, week, season, season_dir, day, taken=None):
+    """{page file: why} for the results pages in `folder` that can't be filed
+    as `week`'s. A missing page is not listed.
+
+    They are held against the FIRST good copy of each week under `season_dir`,
+    up to `day` ("YYYY-MM-DD"), when the pages were taken. A week's own job
+    makes that one days after the games, while CBS still shows that week; a
+    later copy could be a wrong page itself. `taken` is {week: folder} of the
+    weeks accepted in the same run and not filed yet.
+    """
+    pages = _read_unit(folder, week, season)
+    out = {results_file(g): p for g, p in pages.items() if isinstance(p, str)}
+
+    def usable(where, wk):
+        found = _read_unit(where, wk, season)
+        good = len(found) == len(GROUPS) and not any(
+            isinstance(p, str) for p in found.values())
+        return found if good else None
+
+    def first(wk):
+        week_dir = os.path.join(season_dir, "wk%02d" % wk)
+        names = complete_units(week_dir) if os.path.isdir(week_dir) else []
+        for name in names:
+            where = os.path.join(week_dir, name)
+            if name[:10] <= day and not (
+                    wk == week and os.path.realpath(where)
+                    == os.path.realpath(folder)):
+                found = usable(where, wk)
+                if found:
+                    return found
+        return None
+
+    earlier = first(week)
+    others = {}
+    if not earlier:
+        for wk in range(1, 19):
+            if wk != week:
+                found = (usable(taken[wk], wk) if wk in (taken or {})
+                         else first(wk))
+                if found:
+                    others[wk] = found
+    for group, page in pages.items():
+        if isinstance(page, str):
+            continue
+        why = page_doubt(page, earlier and earlier[group],
+                         {wk: found[group] for wk, found in others.items()})
+        if why:
+            out[results_file(group)] = why
+    return out
 
 
 def _fmt(value):
