@@ -116,8 +116,8 @@ def test_the_latest_complete_unit_wins_and_an_incomplete_one_is_skipped(
     _unit(season, 1, "2026-09-20-sweep", skip=("K",))
     _unit(season, 2, "2026-09-22-results", skip=("DST",))
     (season / "wk02" / "2026-09-22-tuesday").mkdir()
-    units = gamelogs.find_results_units(str(season))
-    assert sorted(units) == [1]
+    units, doubtful = gamelogs.find_results_units(str(season), 2026)
+    assert sorted(units) == [1] and doubtful == []
     assert units[1].endswith("2026-09-18-results")
 
 

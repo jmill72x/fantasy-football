@@ -16,7 +16,7 @@ import subprocess
 import pytest
 import yaml
 
-from sffl import cli, offseason, outside
+from sffl import cli, gamelogs, offseason, outside
 from sffl.league import LeagueProfile
 from test_gamelogs import _page
 from test_outside import _exe, home  # noqa: F401  (a fixture)
@@ -359,8 +359,9 @@ RESULTS = ["results-%s.txt" % g for g in ("RB-WR-TE", "TQB", "DST", "K")]
 def _results(week, points=None, opponents=None, rows=None):
     """{group: page text} of an invented week. Every week has its own
     opponents and points, and about one player in nine sits out.
-    `points="season"` gives every player's total so far, `opponents` another
-    week's games, `rows` only that many rows."""
+    `points="season"` gives every player's total so far, "early" points that
+    were not final, "none" a week nobody has played; `opponents` another week's
+    games, `rows` only that many rows."""
     games = opponents or week
 
     def line(n, pos, middle):
@@ -372,6 +373,8 @@ def _results(week, points=None, opponents=None, rows=None):
             fpts = 100 + n
         elif points == "none" or (n + week) % 9 == 0:
             fpts = None
+        elif points == "early":
+            fpts += 1
         return (str(1000 + n), "FA", "%s %s • %s" % (name, pos, TEAMS[i]),
                 ["BYE" if i == j else TEAMS[j]] + middle
                 + ["-" if fpts is None else "%d.00" % fpts, fpts or 0])
@@ -468,6 +471,10 @@ def _said(home):
             body.split("\n\nSent ")[0])
 
 
+AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
+         "changes.")
+
+
 def test_both_sweeps_run_once_and_then_the_jobs_rest(january):
     r, urls = january("2027-01-12")
     assert (r.returncode, urls, _alerts(january.home)) == (0, [], [])
@@ -515,8 +522,8 @@ def test_a_week_that_failed_is_said_and_tried_again_alone(january):
     assert r.returncode == 1
     assert _said(january.home) == (
         "collect-failed", "Season numbers missing", "info",
-        "Weeks 1 to 18 are not all in: 17 of 18 results. The next try is "
-        "tomorrow at 9:00 AM.")
+        "Weeks 1 to 18 are not all in: 17 of 18 results. CBS didn't give every "
+        "page." + AGAIN)
     assert "SWEEP week 7 not in: results-K.txt: a slow page\n" in r.stdout
     assert "ERROR: sweep: Weeks 1 to 18 are not all in" in r.stderr
     assert _units(january, 7) == []             # never a half-filled week
@@ -534,8 +541,7 @@ def test_a_copy_that_failed_is_made_again_without_cbs(january):
     r, _urls = january("2027-01-13")
     assert r.returncode == 1
     assert _said(january.home)[-1] == (
-        "Weeks 1 to 18 came in, but not every copy was made. The next try is "
-        "tomorrow at 9:00 AM.")
+        "Weeks 1 to 18 came in, but not every copy was made." + AGAIN)
     down.unlink()
     r, urls = january("2027-01-14")
     assert (r.returncode, urls) == (0, [])
@@ -583,17 +589,45 @@ def test_the_last_try_says_so(january):
     r, _urls = january("2027-01-31", RIG_FAIL="/stats/")
     assert r.returncode == 1
     assert _said(january.home)[-1] == (
-        "Weeks 1 to 18 are not all in: 0 of 18 results. That was the last try "
-        "by itself; John takes it by hand.")
+        "Weeks 1 to 18 are not all in: 0 of 18 results. CBS didn't give every "
+        "page. Still missing: weeks 1 to 18. That was the last try by itself; John takes it by hand.")
     r, _urls = january("2027-01-31", signed_out=True)
     assert [a.split("--kind ")[1].split()[0] for a in _alerts(january.home)] \
         == ["cbs-signed-out", "collect-failed"]
 
 
-def test_a_page_that_is_not_the_team_page_is_a_failed_sweep(january):
+def test_the_last_try_names_the_weeks_that_are_missing(january):
+    r, _urls = january("2027-01-31",
+                       RIG_FAIL="K/(7|11|12):p/standard/stats")
+    assert r.returncode == 1
+    assert _said(january.home)[-1] == (
+        "Weeks 1 to 18 are not all in: 15 of 18 results. CBS didn't give every "
+        "page. Still missing: weeks 7, 11 and 12. That was the last try by itself; John takes it by hand.")
+
+
+def test_a_team_page_that_shows_no_week_does_not_stop_a_sweep(january):
+    # The sign-in check exits 4, and the results pages load as ever.
     r, urls = january("2027-01-13", RIG_FAIL="/teams$")
-    assert r.returncode == 4 and urls == []
-    assert "0 of 18 results. The next try" in _said(january.home)[-1]
+    assert r.returncode == 4 and len(urls) == 18 * 8
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_a_cbs_that_is_down_is_given_up_after_one_week(january):
+    down = dict(RIG_FAIL="/teams$|/stats/")
+    r, urls = january("2027-01-13", **down)
+    assert r.returncode == 4 and len(urls) == 4
+    assert "0 of 18 results. CBS didn't give" in _said(january.home)[-1]
+    # Still down: tried again, and not said again. Another reason is.
+    r, urls = january("2027-01-14", **down)
+    assert r.returncode == 4 and len(urls) == 4
+    assert _alerts(january.home) == []
+    assert "SWEEP: the same as the last note, so nothing was sent" in r.stdout
+    for week in range(1, 19):
+        january.serve(week, points="none")
+    january("2027-01-15")
+    assert _said(january.home)[-1].endswith(
+        "0 of 18 results. CBS shows nobody as having played, so it has rolled "
+        "over." + AGAIN)
 
 
 def test_a_rehearsal_reads_and_sends_nothing(january):
@@ -608,7 +642,8 @@ def test_a_rehearsal_reads_and_sends_nothing(january):
 # case is what CBS would serve at week 7's address.
 WRONG = {
     "another week": (dict(opponents=18), "another week's page: "),
-    "season totals": (dict(points="season"), "players on it have played, "),
+    "season totals": (dict(points="season"), "players have other points than"),
+    "nobody": (dict(points="none"), "nobody on it has played"),
     "100 rows": (dict(rows=100), "players on it have played, "),
 }
 
@@ -629,9 +664,11 @@ def test_a_page_that_cannot_be_the_weeks_is_never_filed(january, why, copy):
     assert words in r.stdout
     assert _said(january.home) == (
         "collect-failed", "Season numbers missing", "info",
-        "Weeks 1 to 18 are not all in: 17 of 18 results. The next try is "
-        "tomorrow at 9:00 AM.")
-    january.serve(7)                            # and the right one is taken
+        "Weeks 1 to 18 are not all in: 17 of 18 results. %s%s" % (
+            "CBS shows nobody as having played, so it has rolled over."
+            if why == "nobody" else
+            "What CBS shows can't be the missing weeks.", AGAIN))
+    january.serve(7)                          # and the right one is taken
     r, urls = january("2027-01-14")
     assert r.returncode == 0 and len(urls) == 8
 
@@ -649,8 +686,181 @@ def test_one_page_for_every_week_is_never_18_of_18(january, copies):
         (january.home.pages / ("results-%s.txt" % group)).write_text(text)
     r, _urls = january("2027-01-13")
     assert r.returncode == 1
-    assert ": 1 of 18 results. The next try" in _said(january.home)[-1]
-    assert not (january.home.root / "data/cache/season-sweeps.json").exists()
+    assert ": %d of 18 results. What CBS shows" % (copies != "none") \
+        in _said(january.home)[-1]
+    record = january.home.root / "data/cache/season-sweeps.json"
+    assert list(json.loads(record.read_text())) == ["said"]     # none is done
+
+
+def test_two_weeks_with_the_same_opponents_are_both_refused(january):
+    # Neither has a copy, and CBS serves week 18's page at both addresses.
+    for week in (17, 18):
+        shutil.rmtree(str(january.weeks / ("wk%d" % week)))
+    january.serve(17, opponents=18)
+    r, _urls = january("2027-01-13")
+    assert r.returncode == 1
+    assert "SWEEP week 17 not in: results-K.txt: it has week 18's opponents\n" \
+        in r.stdout
+    assert "SWEEP week 18 not in: results-K.txt: it has week 17's opponents\n" \
+        in r.stdout
+    assert _units(january, 17) == _units(january, 18) == []
+    assert "16 of 18 results. What CBS shows" in _said(january.home)[-1]
+    january.serve(17)                           # and the right ones are taken
+    r, urls = january("2027-01-14")
+    assert r.returncode == 0 and len(urls) == 2 * 8
+
+
+def test_a_bad_first_copy_does_not_refuse_the_right_page(january):
+    # Week 7's first copy came before the points were final.
+    unit = january.weeks / "wk07" / "2027-01-11-results"
+    unit.mkdir()
+    for group, text in _results(7, points="early").items():
+        (unit / ("results-%s.txt" % group)).write_text(text)
+    r, _urls = january("2027-01-13")
+    assert r.returncode == 0, r.stdout
+    assert _units(january, 7) == ["2027-01-11-results", "2027-01-13-backfill"]
+
+
+def test_a_good_copy_filed_by_hand_ends_the_refusals(january, collect):
+    shutil.rmtree(str(january.weeks / "wk07"))
+    unit = january.weeks / "wk07" / "2026-10-27-results"
+    unit.mkdir(parents=True)
+    for group, text in _results(7, points="early").items():
+        (unit / ("results-%s.txt" % group)).write_text(text)
+    r, _urls = january("2027-01-13")
+    assert r.returncode == 1 and _units(january, 7) == ["2026-10-27-results"]
+    # Kept, though the one copy on file speaks against it.
+    _rc, out = collect("--results-week", "7", "--date", "2027-01-13")
+    assert "results-RB-WR-TE.txt: kept, but" in out
+    r, _urls = january("2027-01-14")
+    assert r.returncode == 0, r.stdout
+
+
+@pytest.mark.parametrize("first,used", [
+    (dict(rows=130), "2026-10-30"),     # half drawn, or two games postponed
+    (dict(), "2026-10-27")], ids=["fuller", "poorer"])
+def test_the_fuller_weekly_copy_is_used(january, collect, first, used):
+    shutil.rmtree(str(january.weeks / "wk07"))
+    unit = january.weeks / "wk07" / "2026-10-27-results"
+    unit.mkdir(parents=True)
+    for group, text in _results(7, **first).items():
+        (unit / ("results-%s.txt" % group)).write_text(text)
+    # In season the earlier weeks are there, dated before it.
+    for week in range(1, 19):
+        if week != 7:
+            old = january.weeks / ("wk%02d" % week)
+            os.rename(str(old / "2027-01-12-results"),
+                      str(old / "2026-10-19-backfill"))
+    january.serve(7, **({} if first else dict(rows=130)))
+    rc, out = collect("--results-week", "7", "--date", "2026-10-30")
+    assert (rc, "kept, but" in out) == ((0, False) if first else (1, True))
+    units, _doubtful = gamelogs.find_results_units(str(january.weeks), 2026)
+    assert os.path.basename(units[7]) == used + "-results"
+
+
+def test_a_wrong_page_does_not_discredit_the_week_it_shows(january, collect):
+    # CBS serves week 15's page for week 16, which has no copy yet.
+    for week in (16, 17, 18):
+        shutil.rmtree(str(january.weeks / ("wk%d" % week)))
+    for week in range(1, 16):
+        old = january.weeks / ("wk%02d" % week)
+        os.rename(str(old / "2027-01-12-results"),
+                  str(old / "2026-12-22-results"))
+    january.serve(16, opponents=15)
+    rc, out = collect("--results-week", "16", "--date", "2026-12-29")
+    assert rc == 1 and "it has week 15's opponents" in out
+    assert "no good copy on file for week 16; John" in out
+    units, _doubtful = gamelogs.find_results_units(str(january.weeks), 2026)
+    assert sorted(units) == list(range(1, 16))
+    january.serve(16)                           # and Friday brings the right one
+    rc, out = collect("--results-week", "16", "--date", "2027-01-01")
+    assert rc == 0, out
+
+
+def test_a_later_good_copy_clears_a_week_that_had_a_wrong_one(january):
+    # Week 16's first copy was week 17's page. Its second one shows that week
+    # 17's own copy, made after the wrong one, is not another week's.
+    unit = january.weeks / "wk16" / "2027-01-02-results"
+    unit.mkdir()
+    for group, text in _results(17).items():
+        (unit / ("results-%s.txt" % group)).write_text(text)
+    units, _doubtful = gamelogs.find_results_units(str(january.weeks), 2026)
+    assert sorted(units) == list(range(1, 19))
+
+
+@pytest.mark.parametrize("day", ["2027-01-20", "2027-01-23"])
+def test_a_rolled_over_cbs_is_said_once_and_ends_the_sweeps(january, day):
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    if day != "2027-01-20":                 # CBS was slow until it rolled over
+        january("2027-01-20", RIG_FAIL="/stats/")
+        assert "0 of 2 results. CBS didn't" in _said(january.home)[-1]
+    for week in range(1, 19):
+        january.serve(week, points="none")
+    r, _urls = january(day)
+    assert r.returncode == 0
+    assert _said(january.home) == (
+        "season-sweep", "The season's last numbers", "info",
+        "CBS has rolled over to the next season. The earlier copies of weeks "
+        "17 and 18 stay, so nothing is missing.")
+    assert "SWEEP week 18 not in: results-K.txt: nobody on it has" in r.stdout
+    r, urls = january("2027-01-24")
+    assert "the login job rests" in r.stdout
+    assert urls == [] and _alerts(january.home) == []
+
+
+def test_a_rollover_with_a_copy_missing_is_no_success(january):
+    down = january.home.home / "pi-down"
+    down.write_text("")
+    january("2027-01-13")
+    _alerts(january.home)
+    for week in range(1, 19):
+        january.serve(week, points="none")
+    january("2027-01-20")
+    assert "not every copy was made" in _said(january.home)[-1]
+    down.unlink()
+    r, _urls = january("2027-01-21")
+    assert r.returncode == 0
+    assert "CBS has rolled over" in _said(january.home)[-1]
+
+
+@pytest.mark.parametrize("odd", ["one empty week", "one empty page"])
+def test_less_than_a_rollover_is_not_called_one(january, odd):
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    if odd == "one empty week":             # and week 17 is as it was
+        january.serve(18, points="none")
+    else:
+        for week in (17, 18):
+            page = january.home.pages / ("wk%d" % week) / "results-K.txt"
+            page.write_text(_results(week, points="none")["K"])
+    r, _urls = january("2027-01-20")
+    assert r.returncode == 1
+    assert "are not all in: " in _said(january.home)[-1]
+
+
+def test_another_weeks_page_as_a_weekly_copy_speaks_for_nothing(january,
+                                                                collect):
+    # CBS has rolled over: the last weekly copy and the last sweep get the
+    # same wrong page.
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    january.serve(18, opponents=3)
+    _rc, out = collect("--results-week", "18", "--date", "2027-01-19")
+    assert "another week's page: " in out
+    r, _urls = january("2027-01-20")
+    assert r.returncode == 1
+    assert _said(january.home)[-1] == (
+        "Weeks 17 to 18 are not all in: 1 of 2 results. What CBS shows can't "
+        "be the missing weeks." + AGAIN)
+    for day in ("2027-01-21", "2027-01-30"):    # said once, and on the last day
+        r, _urls = january(day)
+        assert r.returncode == 1 and _alerts(january.home) == []
+    january("2027-01-31")
+    assert _said(january.home)[-1].endswith(
+        "Still missing: week 18. That was the last try by itself; John takes "
+        "it by hand.")
+    assert _units(january, 18) == ["2027-01-13-backfill", "2027-01-19-results"]
 
 
 def test_stat_corrections_are_taken(january):
@@ -684,10 +894,10 @@ def test_a_page_that_cannot_be_read_is_named_without_its_words(january):
     assert "Secret Row" not in r.stdout + r.stderr
 
 
-STOPPED = ("collect-failed", "Season numbers missing", "info",
-           "The sweep for the season's last numbers stopped before it "
-           "finished. It tries again each morning at 9:00 AM until the jobs "
-           "rest.")
+def _stopped(rest):
+    return ("collect-failed", "Season numbers missing", "info",
+            "The sweep for the season's last numbers stopped before it "
+            "finished" + rest)
 
 
 def test_a_crash_is_said_and_tried_again(january):
@@ -695,7 +905,8 @@ def test_a_crash_is_said_and_tried_again(january):
     cache.parent.mkdir(exist_ok=True)
     cache.write_text("not a folder")            # so no record can be kept
     r, _urls = january("2027-01-13")
-    assert r.returncode == 1 and _said(january.home) == STOPPED
+    assert r.returncode == 1 and _said(january.home) == _stopped(
+        ": 18 of 18 results are in." + AGAIN)
     assert "ERROR: sweep: stopped by FileExistsError\n" in r.stderr
     cache.unlink()
     r, urls = january("2027-01-14")
@@ -708,31 +919,45 @@ def test_a_wrong_date_for_the_check_is_said(january):
     path.write_text(path.read_text().replace("login: 2027-01-31",
                                              "login: soon"))
     r, _urls = january("2027-01-13")
-    assert r.returncode == 1 and _said(january.home) == STOPPED
+    assert r.returncode == 1 and _said(january.home) == _stopped(
+        ". It tries again each morning at 9:00 AM until the jobs rest; after "
+        "that John takes it by hand.")
     january("2027-01-13", "--dry-run")
     assert _alerts(january.home) == []
 
 
-def test_a_hung_page_is_ended_and_said(january):
-    r, _urls = january("2027-01-13", RIG_HANG="/7:p/standard/stats",
-                       SFFL_SWEEP_TIMEOUT_S="4", SFFL_SWEEP_GRACE_S="0")
-    assert r.returncode == 1 and _said(january.home) == STOPPED
+def test_a_page_that_hangs_each_morning_costs_only_its_own_week(january):
+    hang = dict(RIG_HANG="/3:p/standard/stats", SFFL_SWEEP_GRACE_S="0")
+    r, _urls = january("2027-01-13", SFFL_SWEEP_TIMEOUT_S="6", **hang)
+    assert r.returncode == 1 and _said(january.home) == _stopped(
+        ": 2 of 18 results are in." + AGAIN)
     assert "ERROR: the sweep ran too long and was killed\n" in r.stderr
-    assert _nothing_filed(january)
-    assert january("2027-01-14")[0].returncode == 0
+    assert _units(january, 2) == ["2027-01-13-backfill"]
+    assert january.commits() == 0
+    # The next morning makes their copies first, and starts past week 3.
+    r, _urls = january("2027-01-14", SFFL_SWEEP_TIMEOUT_S="15", **hang)
+    assert _said(january.home) == _stopped(
+        ": 17 of 18 results are in." + AGAIN)
+    assert january.commits() == 1
+    january("2027-01-15", SFFL_SWEEP_TIMEOUT_S="4", **hang)
+    assert _alerts(january.home) == []          # the same again
+    # The last day. Weeks 17 and 18 are due again since 01-20; it starts at 18.
+    r, _urls = january("2027-01-31", SFFL_SWEEP_TIMEOUT_S="6", **hang)
+    assert _said(january.home) == _stopped(
+        ": 16 of 18 results are in. Still missing: weeks 3 and 17. That was "
+        "the last try by itself; John takes it by hand.")
 
 
 def test_a_slow_sweep_files_what_it_has(january):
     r, urls = january("2027-01-13", RIG_SWEEP_S="0")
     assert r.returncode == 1 and urls == []
     assert "SWEEP stopped: out of time before week 1\n" in r.stdout
-    assert "0 of 18 results. The next try" in _said(january.home)[-1]
+    assert "0 of 18 results. It tries again" in _said(january.home)[-1]
 
 
-def test_a_backfill_by_hand_makes_the_same_check(january, monkeypatch,
-                                                 tmp_path, capsys):
-    january.serve(7, opponents=18)
-
+@pytest.fixture
+def collect(january, monkeypatch, capsys):
+    """`sffl collect` in the rig, without the Pi and the repo: (exit, text)."""
     def cbs(urls, out_dir, profile_dir, **kw):
         (name, url), = urls.items()
         week = url.split(":p/")[0].rsplit("/", 1)[1]
@@ -746,10 +971,93 @@ def test_a_backfill_by_hand_makes_the_same_check(january, monkeypatch,
         return {url: dest}
 
     monkeypatch.setattr("sffl.capture.capture", cbs)
-    rc = cli.main(["collect", "--backfill-weeks", "6-8", "--date",
-                   "2027-01-16", "--archive", str(january.weeks.parents[1]),
-                   "--no-repo", "--no-pi"])
+
+    def run(*args):
+        rc = cli.main(["collect", "--archive", str(january.weeks.parents[1]),
+                       "--no-repo", "--no-pi"] + list(args))
+        return rc, capsys.readouterr().out
+
+    return run
+
+
+def test_a_doubtful_weekly_copy_is_said_and_the_game_logs_skip_it(
+        january, collect, tmp_path, capsys):
+    january.serve(18, points="none")            # CBS has rolled over
+    # In season it is a failure. After it nothing is lost: the log says it.
+    january.serve(17, points="none")
+    rc, out = collect("--results-week", "17", "--date", "2027-01-05")
+    assert rc == 1
+    assert "COLLECT FAILED check wk17/2027-01-05-results results-K.txt" in out
+    rc, out = collect("--results-week", "18", "--date", "2027-01-19")
+    assert rc == 0
+    assert ("COLLECT SKIPPED check wk18/2027-01-19-results results-K.txt: kept"
+            ", but it may not be this week's: nobody on it has played") in out
+    assert "no good copy on file" not in out
+    assert _units(january, 18) == ["2027-01-19-results"]
+    rc = cli.main(["gamelogs", "--archive", str(january.weeks.parents[1]),
+                   "--season", "2026", "--out", str(tmp_path / "logs")])
     out = capsys.readouterr().out
+    assert rc == 0 and "week 18  2027-01-12-results\n" in out
+    assert ("SKIPPED wk18/2027-01-19-results results-K.txt: nobody on it has "
+            "played\n") in out
+
+
+def test_a_good_weekly_copy_is_filed_without_a_word(january, collect):
+    rc, out = collect("--results-week", "18", "--date", "2027-01-15")
+    assert rc == 0 and "FAILED" not in out
+    assert _units(january, 18) == ["2027-01-15-results"]
+
+
+def test_the_tuesday_job_names_a_week_with_no_good_results(january, collect):
+    # 2027-01-12 after 16:45: week 18's results come in, 16's never did.
+    for week in (16, 18):
+        shutil.rmtree(str(january.weeks / ("wk%d" % week)))
+    rc, out = collect("--results-week", "18", "--date", "2027-01-12")
+    assert rc == 1
+    assert ("COLLECT FAILED check results: no good copy on file for week 16; "
+            "John takes it by hand") in out
+    assert collect("--results-week", "16", "--date", "2027-01-12")[0] == 0
+
+
+@pytest.mark.parametrize("day", ["2026-12-29", "2027-01-19"])
+def test_the_note_opens_with_a_week_that_has_no_good_copy(
+        january, collect, monkeypatch, day):
+    # Also after the season: without a good copy nothing is excused.
+    shutil.rmtree(str(january.weeks / "wk16"))
+    january.serve(16, points="none")
+    notes = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda kind, title, body, **kw: notes.append(body))
+    rc, out = collect("--results-week", "16", "--date", day, "--notify")
+    assert rc == 1 and out.count("COLLECT FAILED check wk16/") == 4
+    (note,) = notes
+    lines = note.splitlines()
+    assert lines[1].startswith("- check results: no good copy on file for week "
+                               "16; John takes it by hand")
+    assert lines[-1] == "Nothing was overwritten."
+
+
+def test_before_week_1_an_unplayed_week_is_no_failure(january, collect):
+    shutil.rmtree(str(january.weeks))
+    january.serve(1, points="none")
+    rc, out = collect("--results-week", "1", "--date", "2026-09-08")
+    assert rc == 0, out
+
+
+def test_a_backfill_by_hand_refuses_two_weeks_with_the_same_opponents(
+        january, collect):
+    for week in (17, 18):
+        shutil.rmtree(str(january.weeks / ("wk%d" % week)))
+    january.serve(17, opponents=18)
+    rc, out = collect("--backfill-weeks", "16-18", "--date", "2027-01-16")
+    assert rc == 1 and "it has week 17's opponents" in out
+    assert [_units(january, w) for w in (16, 17, 18)] == [
+        ["2027-01-16-backfill"], [], []]
+
+
+def test_a_backfill_by_hand_makes_the_same_check(january, collect):
+    january.serve(7, opponents=18)
+    rc, out = collect("--backfill-weeks", "6-8", "--date", "2027-01-16")
     assert rc == 1
     assert ("COLLECT FAILED check wk07/2027-01-16-backfill results-K.txt: the "
             "week was not filed: another week's page: ") in out

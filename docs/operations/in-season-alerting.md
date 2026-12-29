@@ -205,7 +205,7 @@ for the three digests and for a failed collection:
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
 | Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
-| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. A sweep that failed goes as `collect-failed` |
+| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. It is also how "CBS has rolled over" goes out, once. A sweep that failed goes as `collect-failed`: once, again when the outcome changes, and on the last morning |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
 | CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
 
@@ -645,6 +645,15 @@ signed-out CBS session, the `.err` line says so). The log shows `COLLECT FAILED 
 "SFFL data collection FAILED" note goes to Jeff the way the digests do (it says the digest
 went out only when the alert before it exited 0: `--alert-rc`), and the job exits
 non-zero. A push that failed goes out with the next run's push.
+
+**`COLLECT FAILED check wk<NN>/<unit> <page>: kept, but it may not be this week's`** means
+a results page doesn't fit the week's earlier copies or the other weeks. The copy is on
+file and the game logs skip it. **`COLLECT FAILED check results: no good copy on file for
+week <n>`** means that week still has no results that can be used. Take it by hand while CBS
+serves it, on a later day than the bad copy (a day's unit is never overwritten) and never
+beside a job: `PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --results-week <n>`.
+After the league's last week a doubtful copy reads `COLLECT SKIPPED check` and sends no
+note, as long as that week has a good copy: it is most likely CBS rolling over. The rules are in the preseason runbook, "End of season".
 
 **`COLLECT FAILED commit -: MANIFEST.sha256 ... holds changes this run didn't make`**
 means someone edited the data repo's top-level manifest by hand (staged or not). The job

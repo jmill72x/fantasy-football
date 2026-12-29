@@ -452,20 +452,48 @@ relies on these alone.
     that still works and runs on both days, it runs again the next morning if one fails, and
     it has just seen that CBS is signed in. No other job uses the browser until 11:45.
   - Jeff gets one line after each: `Weeks 1 to 18 are in: 18 of 18 results.` A sweep that
-    didn't get everything says so (`Weeks 1 to 18 are not all in: 17 of 18 results. The next
-    try is tomorrow at 9:00 AM.`), exits 1, and the next morning reads only what is missing.
-    `logs/cbs-login.log` names the weeks and pages, and why each was refused.
+    didn't get everything says so and what CBS showed (`Weeks 1 to 18 are not all in: 17 of 18
+    results. CBS didn't give every page. It tries again each morning at 9:00 AM. You hear from
+    it when that changes.`), exits 1, and the next morning reads only what is missing. A
+    morning with the same outcome sends nothing (`SWEEP: the same as the last note`). The last
+    morning (2027-01-31) always speaks, and names the weeks that are still missing.
+    `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
+  - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
+    is when all four pages of every missing week show nobody as having played. Jeff gets `CBS has
+    rolled over to the next season. The earlier copies of weeks 17 and 18 stay, so nothing is
+    missing.`, and the sweep is recorded as done.
+  - **It reads unless the check found CBS signed out (exit 3).** Exit 4 can mean only that the
+    team page shows no week any more. If CBS gives no page at all, the sweep stops after one
+    week.
   - A sweep counts as done when every week's four results pages are in the archive and both
     copies were made. The record is `data/cache/season-sweeps.json`; delete it to sweep again.
   - **A page that can't be that week's is refused, and nothing of the week is filed.** CBS's
-    results pages don't name their week, so each is held against the week's first copy, the
-    one its own job made (`gamelogs.page_doubt`): the teams' opponents, how many players played (within 10%) and
-    their points. A week with no earlier copy must have other opponents than every other week,
-    about as many players, and no more than twice the points. A page on which nobody has played is CBS after it has rolled
-    over. If the first copy is the wrong one, `collect --results-week <week>` files the week
-    without this check and `gamelogs` then uses it, but the sweep still counts it as missing.
-  - It stops reading after two hours and files what it has. After three hours it is killed,
-    and Jeff's line says it stopped before it finished.
+    results pages don't name their week, so each is held against the copies the week's own jobs
+    made (`gamelogs.page_doubt`): the teams' opponents, how many players played (at most 10%
+    fewer; more is fine, because the earlier copy can be half drawn) and their points. Matching any one of them is enough. A week with no such copy must have other
+    opponents than every other week, about as many players, and no more than twice the points;
+    two weeks read together with the same opponents are both refused. A copy already on file is
+    not judged by a week whose first copy came later, so a wrong page can't discredit the week
+    it shows. A page on which nobody has played is CBS
+    after it has rolled over.
+  - **The weekly copies get the same check, but are always kept.** A doubtful one is said
+    (`COLLECT FAILED check wk18/...: kept, but it may not be this week's`), and `gamelogs` and
+    `season-page` skip it for the newest good one. After the league's last week it reads
+    `COLLECT SKIPPED check` and sends no note, as long as the week has a good copy. So if a week's only copy is a bad one and the
+    right page is refused, take it by hand with `collect --results-week <week>`, on a later day
+    than the bad copy (one day's unit is never overwritten). The next sweep accepts what
+    matches it.
+  - **Each week is archived as soon as it is read.** The Pi and the private repo get their
+    copies at the end, or first thing the next morning. Only a week with no earlier copy waits
+    until the others are read. If two such weeks get the same page and only one can be read that
+    day, that one is filed; the other is refused later and named. Look at both then.
+  - It stops reading after two hours. After three hours it is killed, and Jeff's line says how
+    many weeks are in. Each morning starts one week further on, so a page that always hangs
+    costs only its own week.
+  - **Every week needs a good copy before the sweeps.** On Tuesday and Friday `collect` checks
+    each week up to the one it takes: `COLLECT FAILED check results: no good copy on file for
+    week 16`, and Jeff's note says it too. So after the 16:45 job on 2027-01-12 weeks 16, 17
+    and 18 are all there, or that line names the one that isn't.
   - **By hand,** when the last try has failed (Jeff's alert says so), or after the 09:00 check
     has finished on any day. Never beside a job: they share one browser profile. It makes the
     same check, and names a refused week as `COLLECT FAILED check`.

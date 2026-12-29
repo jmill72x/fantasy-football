@@ -93,7 +93,7 @@ class Points(object):
     """
 
     def __init__(self, season_dir, weeks, season):
-        units = gamelogs.find_results_units(season_dir)
+        units, _doubtful = gamelogs.find_results_units(season_dir, season)
         self.weeks = [w for w in weeks if w in units]
         self.missing = [w for w in weeks if w not in units]
         self.players = {}

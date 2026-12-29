@@ -141,6 +141,8 @@ class Made(object):
 @pytest.fixture
 def made(tmp_path, monkeypatch):
     monkeypatch.setattr(season_page, "UNDATED", {})
+    # These pages are too small for the page check (test_offseason has it).
+    monkeypatch.setattr(gamelogs, "unit_doubts", lambda *a, **k: {})
     # Never this machine's own answers file.
     monkeypatch.setattr(cli, "SEASON_PAGE_DIR", str(tmp_path / "private"))
     real = cli.load_league

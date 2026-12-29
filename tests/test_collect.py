@@ -15,6 +15,7 @@ import pytest
 
 from sffl import collect as col
 from sffl.cli import _capture_keys, _parse_weeks, _stats_url, main
+from test_offseason import _results
 
 DAY = datetime.date(2026, 10, 20)
 
@@ -146,13 +147,18 @@ def test_end_to_end_cli_into_scratch_archive_and_bare_repo(
     d, since = captures
     repo, bare = data_repo
     arch = tmp_path / "archive"
+    for week in range(1, 6):            # what the earlier weeks' runs left
+        unit = arch / ("2026/cbs-weekly/wk%02d/2026-10-19-backfill" % week)
+        unit.mkdir(parents=True)
+        for group, text in _results(week).items():
+            (unit / ("results-%s.txt" % group)).write_text(text)
 
     def fake_capture(urls, out_dir, profile_dir):
         os.makedirs(out_dir, exist_ok=True)
         (name, url), = urls.items()
         p = os.path.join(out_dir, name + ".txt")
         with open(p, "w") as fh:
-            fh.write("stats page for %s\n" % url * 40)
+            fh.write(_results(6)[name[len("results-"):]])
         return {url: p}
 
     import sffl.capture
@@ -372,6 +378,7 @@ def test_the_note_never_claims_a_digest_that_may_not_have_gone_out(
                  "--archive", str(blocker), "--no-repo", "--no-pi",
                  "--notify"] + extra) == 1
     assert bodies[0].splitlines()[0] == first
+    assert bodies[0].endswith("fills in only the missing copies.")
     printed = capsys.readouterr().out
     assert "went out" not in bodies[0] + printed
     assert "already ran" not in printed

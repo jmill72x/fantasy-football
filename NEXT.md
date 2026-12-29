@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2140` passed
+- full_suite: `2164` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: built on `john/jobs-rest-1228` (builds 91 and 95)
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456); the rare cases closed on `john/january-cases-1229`
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -51,14 +51,34 @@ No plist changed, so nothing needs an install.
   works and runs on both Wednesdays, and a failed sweep gets a try every morning.
 - **2027-01-31 is the latest day** for Tuesday, Friday and the sign-in check, so a sweep that
   never works can't keep them on for good. The plan had said 02-28.
-- **A sweep holds each results page against the week's first copy** (`gamelogs.page_doubt`):
+- **A sweep holds each results page against the week's own copies** (`gamelogs.unit_doubts`):
   CBS's pages don't name their week, so one wrong page served 18 times read as "18 of 18".
-  Measured 2026-12-28 on the archive's 23 units (weeks 1 to 15): none refused; each week offered
-  as every other week, 210 of 210 refused, with the week's own copy on file and without it. The
-  first copy, not the newest: a wrong page filed later would refuse the right one. `collect
-  --backfill-weeks` makes the same check. The weekly `--results-week` copies and the backfill's
-  projections pages don't.
-- **A crash or a hang is said too**: fixed words to Jeff, and a kill after three hours. With
+  Matching any weekly copy is enough (`gamelogs.references`), because the first can be a bad
+  one. A copy that can't be that week, going by the other weeks, speaks for nothing. Measured
+  2026-12-29 on the archive's 23 units (weeks 1 to 15): none refused, also not as the archive
+  stood on each unit's own day; each week offered as every other week, 210 of 210 refused, with
+  the week's own copies on file and without them. Season totals under a week's own games and
+  pages on which nobody played: 15 of 15 weeks refused. The backfill's projections pages aren't
+  checked.
+- **Two loosenings, after Ultron's review of 12-29:** more players than an earlier copy is no
+  doubt, only fewer is (a half-drawn Tuesday page must not beat Friday's whole one); and a copy
+  on file isn't judged by a week whose first copy came later, so one wrong page can't discredit
+  the week it shows. Later copies still count for a week, because they can only clear it.
+- **Notes that ask nothing of Jeff are gone:** a doubtful copy after 01-05 is only logged while
+  its week has a good one; a rollover after sweep 1 is said once and ends sweep 2
+  (`_rolled_over` in `cli.py`); any other failure is said once, again when it changes, and on the
+  last morning (`"said"` in the record). The job still exits 1 on the silent mornings.
+- **The six rare cases** (Ultron's five lows of 12-28 and the 01-12 check, 2026-12-29): the
+  weekly copies are checked too, but always kept, and the game logs and the season page skip a
+  doubtful one; any weekly copy is enough; two weeks with the same opponents are both refused;
+  each week is archived as it is read; a sweep reads unless CBS is signed out; `collect` says
+  each Tuesday and Friday which week has no good results. How each reads: the runbook, "End of
+  season".
+- **Known limits:** two weeks without any copy, where CBS serves one page for both and only one
+  can be read that day: that one is filed, and the other is refused later. And a projections
+  page that hangs keeps its own week out, because a week is archived once, with both. And a
+  sweep page as half drawn as one of the week's own copies matches it, and is then the newest.
+- **A crash or a hang is said too**, with the number of weeks in, and a kill after three hours. With
   Playwright's real driver and a stand-in for Chrome that ignores a polite stop, the stand-in was
   gone 35 seconds later, which is why `ops/run_gameday.sh` waits that long.
 - **Checked** with the real scripts on a scratch home, CBS, the Pi and the data repo being
@@ -66,8 +86,10 @@ No plist changed, so nothing needs an install.
   clock on 12-30 word for word the same as on `a2984fec47b728c5c63829a16fe9427331c8ebe0`.
 - **Not checked:** the sweep against the real CBS. Not known: whether CBS still serves every
   past week in January, and on what day it rolls over.
-- **To look at:** on 01-13 and 01-20 after 09:00, `logs/cbs-login.log` and Jeff's one line; on
-  01-09, that `logs/gameday.log` says the job rests.
+- **To look at:** on 01-12 after 16:45, `logs/alert-tuesday.log`: `COLLECT DONE` means weeks 1
+  to 18 each have good results, and `COLLECT FAILED check results` names a week that doesn't.
+  On 01-13 and 01-20 after 09:00, `logs/cbs-login.log` and Jeff's one line; on 01-09, that
+  `logs/gameday.log` says the job rests.
 - **Open:** four digests about a finished season still go out (01-08, 01-12, 01-15, 01-19), and
   a Friday one can be critical. Setting `friday` and `tuesday` to 2027-01-05 ends them, at the
   price of the earlier copies of the same results.
