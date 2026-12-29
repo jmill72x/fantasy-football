@@ -198,9 +198,14 @@ def _private_out_dir(out):
 
     What goes there is CBS data. Inside a git work tree (this checkout,
     another worktree of it, any other repo) it may only go under data/weekly/
-    (gitignored here, tests/test_gitignore.py). Folders are compared as the
+    (tests/test_gitignore.py), and only when git says it ignores that folder
+    there: any other answer refuses. Folders are compared as the
     disk sees them, so another spelling of the same folder is caught too.
     """
+    import subprocess
+
+    from sffl.shims import child_env
+
     path = os.path.realpath(os.path.expanduser(out))
     folder = path
     parents = []
@@ -209,7 +214,11 @@ def _private_out_dir(out):
             weekly = os.path.join(folder, "data", "weekly")
             if any(p == weekly or os.path.exists(p) and os.path.exists(weekly)
                    and os.path.samefile(p, weekly) for p in parents[1:]):
-                return path
+                asked = subprocess.run(
+                    ["git", "-C", folder, "check-ignore", "-q", path],
+                    capture_output=True, env=child_env(), timeout=60)
+                if asked.returncode == 0:
+                    return path
             raise ValueError(
                 "refusing --out %s: this is CBS data, the folder is inside "
                 "the git repo %s, and this project's repo is public. Use "

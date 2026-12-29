@@ -8,6 +8,7 @@ the digests have the lines the code reads.
 import builtins
 import datetime
 import os
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -34,6 +35,8 @@ PRICES = [("Quinn Quartz", 5), ("ABE ALDER", 20), ("Ben Birch", 12),
           ("Cal Cedar", 10), ("Eli Elm", 8), ("Fay Fir", 1), ("Broncos", 2)]
 STARTERS, BENCH = ["1", "2", "3", "4", "6", "7"], ["5"]
 SUN = "Sun 1:00pm EDT"
+FIVE_SLOTS = [("TQB", ("TQB",)), ("FLEX1", ("RB", "WR", "TE")),
+              ("FLEX2", ("RB", "WR", "TE")), ("K", ("K",)), ("DST", ("DST",))]
 
 
 def _results(week):
@@ -123,7 +126,8 @@ class Made(object):
         (self.logs / name).write_text(text)
 
     def build(self, answers=None):
-        lg = SimpleNamespace(season=2026, week1=WEEK1, last_week=5, starters=5)
+        lg = SimpleNamespace(season=2026, week1=WEEK1, last_week=5, starters=5,
+                             lineup=FIVE_SLOTS)
         return season_page.build(lg, str(self.root / "archive"),
                                  str(self.logs), str(self.prices),
                                  str(self.tqb), answers=answers)
@@ -142,7 +146,7 @@ def made(tmp_path, monkeypatch):
 
     def five_starters(path):
         lg = real(path)
-        lg.starters = 5
+        lg.starters, lg.lineup = 5, FIVE_SLOTS
         return lg
     monkeypatch.setattr(cli, "load_league", five_starters)
     made = Made(tmp_path)
@@ -663,14 +667,19 @@ def test_the_command_refuses_a_folder_in_any_git_repo(made, capsys, marker):
     """The main checkout from a worktree, and the reverse (a .git file)."""
     repo = made.root / "other"
     (repo / "docs").mkdir(parents=True)
-    if marker == "folder":
-        (repo / ".git").mkdir()
-    else:
-        (repo / ".git").write_text("gitdir: elsewhere\n")
+    init = ["git", "init", "-q"]
+    if marker == "file":
+        init += ["--separate-git-dir", str(made.root / "elsewhere")]
+    subprocess.run(init + [str(repo)], check=True)
+    assert (repo / ".git").is_dir() == (marker == "folder")
     assert cli.main(_args(made, repo / "docs" / "new")) == 1
     assert "refusing --out" in capsys.readouterr().err
     assert os.listdir(str(repo / "docs")) == []
-    assert cli.main(_args(made, repo / "data" / "weekly" / "2026")) == 0
+    weekly = _args(made, repo / "data" / "weekly" / "2026")
+    assert cli.main(weekly) == 1, "that repo does not ignore data/weekly"
+    assert not (repo / "data").exists()
+    (repo / ".gitignore").write_text("data/weekly\n")
+    assert cli.main(weekly) == 0
 
 
 # --- the lineups Jeff gave ----------------------------------------------------------------
@@ -737,7 +746,9 @@ def test_a_lineup_for_a_week_without_a_digest_gives_the_starts(made):
     (GIVEN % FIVE.replace("Abe Alder", "Nobody"), "'Nobody' is not one"),
     (GIVEN % FIVE.replace(", Broncos", ""), "4 different starters, not 5"),
     (GIVEN % FIVE.replace("Abe Alder", "Kit Katsura"),
-     "4 different starters, not 5")])
+     "4 different starters, not 5"),
+    ((GIVEN % FIVE) + "  3: [Abe Alder]\n", "has '3' twice"),
+    (GIVEN % FIVE.replace("Broncos", "Cal Cedar"), "3 RB/WR/TE, not 2")])
 def test_an_answer_that_does_not_fit_stops_the_command(made, capsys, text,
                                                        why):
     out = made.root / "reports"
@@ -757,3 +768,149 @@ def test_the_command_says_when_there_are_no_answers(made, capsys):
     assert cli.main(_args(made, made.root / "reports")) == 0
     out = capsys.readouterr().out
     assert "no lineups from Jeff" in out and "\nMissing:\n- Results of" in out
+
+
+# --- after the second review: say what can't be settled ---------------------------------
+
+def unsettled(made, **kwargs):
+    text = made.text(**kwargs)
+    assert "your lineup was the digest's" not in text
+    return "- What came of every move in week 3: an earlier digest there " \
+        "advised one that a later one no longer shows" \
+        in section(text, "Missing")
+
+
+def test_a_move_whose_partner_is_used_by_a_later_one_is_named(made):
+    """Saturday: Alder for Katsura, Elm for Cedar. Alder plays that day.
+    Sunday: Elm for Katsura, so Alder has nobody left to be set against."""
+    made.page(3, "2026-09-28-sunday", *UNMADE, kickoffs={"2": SAT["2"]})
+    made.log("gameday.log", digest(
+        ["1", "2", "5", "6", "7"], ["8", "4"], [("2", "8"), ("5", "4")],
+        **SAT_LOG))
+    made.log("alert-sunday.log", digest(
+        ["1", "5", "4", "6", "7"], ["8", "2"], [("5", "8")],
+        day="2026-09-27", locked=("2",)))
+    assert moves(made) == [(3, "Eli Elm", "Kit Katsura", -5, "")]
+    assert unsettled(made)
+
+
+def test_a_move_whose_sit_was_replaced_is_named(made):
+    """Saturday: Elm for Cedar. By Sunday Elm has played and Alder is in for
+    Cedar."""
+    made.page(3, "2026-09-28-sunday", ["1", "8", "2", "6", "7"], ["4", "5"],
+              kickoffs={"5": SAT["5"]})
+    made.log("gameday.log", digest(*WEEK3, **SAT_LOG))
+    made.log("alert-sunday.log", digest(
+        ["1", "8", "2", "6", "7"], ["4", "5"], day="2026-09-27",
+        locked=("5",)))
+    assert moves(made) == []
+    assert unsettled(made)
+
+
+def test_a_move_into_an_open_slot_that_was_not_made_is_named(made):
+    made.page(3, "2026-09-28-sunday", ["1", "8", "6", "7"], ["5"],
+              kickoffs={"5": SAT["5"]})
+    made.log("gameday.log", digest(
+        ["1", "8", "5", "6", "7"], [], [("5", None)], **SAT_LOG))
+    made.log("alert-sunday.log", digest(
+        ["1", "8", "6", "7"], ["5"], day="2026-09-27", locked=("5",)))
+    assert moves(made) == []
+    assert unsettled(made)
+
+
+def test_a_dropped_move_without_a_kickoff_time_is_named(made):
+    """It was closed or taken back: the pages can't say which."""
+    made.page(3, "2026-09-28-sunday", *UNMADE,
+              kickoffs={"5": "Time to be announced"})
+    made.log("gameday.log", digest(*WEEK3, **SAT_LOG))
+    made.log("alert-sunday.log", digest(*UNMADE, day="2026-09-27"))
+    assert moves(made) == []
+    assert unsettled(made)
+
+
+def test_a_saturday_move_that_was_made_leaves_nothing_open(made):
+    made.page(3, "2026-09-28-sunday", ["1", "8", "5", "6", "7"], ["2", "4"],
+              kickoffs={"5": SAT["5"]})
+    made.log("gameday.log", digest(*WEEK3, **SAT_LOG))
+    made.log("alert-sunday.log", digest(
+        ["1", "8", "5", "6", "7"], ["2", "4"], day="2026-09-27",
+        locked=("5",)))
+    text = made.text()
+    assert "In week 3 your lineup was the digest's." in text
+    assert "What came of every move" not in text
+
+
+def gap(made, path):
+    s = made.build(answers=path)
+    text = made.text(answers=path)
+    assert "an open slot" not in text and "Added up" not in text
+    assert "your lineup was the digest's" not in text
+    assert "- What you had against the digest in week 3: it had no " \
+        "projection for one of your starters, or a player was not matched" \
+        in section(text, "Missing")
+    return s.swaps
+
+
+def test_an_unscored_starter_in_a_week_jeff_gave_is_not_an_open_slot(made):
+    made.log("alert-sunday.log", digest(
+        ["8", "5", "6", "7"], ["2", "4"], [("5", "4")],
+        day="2026-09-27").replace("\nBEST LINEUP", NO_PROJECTION.replace(
+            "Cal Cedar (WR)", "Eagles (TQB)")))
+    assert gap(made, answer(made, GIVEN % FIVE)) == []
+
+
+def test_an_unmatched_player_in_a_week_jeff_gave_is_not_an_open_slot(made):
+    made.log("alert-sunday.log", digest(*WEEK3, day="2026-09-27").replace(
+        "Kit Katsura", "Kit Nobodys"))
+    assert gap(made, answer(made, GIVEN % FIVE)) == []
+
+
+def test_an_unmatched_start_of_an_earlier_digest_does_not_crash(made):
+    made.page(3, "2026-09-28-sunday", *UNMADE, kickoffs=SAT)
+    made.log("gameday.log", digest(*WEEK3, **SAT_LOG).replace(
+        "Eli Elm", "Eli Oak"))
+    made.log("alert-sunday.log", digest(
+        *UNMADE, day="2026-09-27", locked=tuple(CAST)).replace(
+            "Eli Elm", "Eli Oak"))
+    path = answer(made, GIVEN % FIVE.replace("Abe Alder", "Cal Cedar"))
+    assert gap(made, path) == []
+
+
+def test_a_week_jeff_gave_without_a_kickoff_time_is_not_counted(made):
+    """His word settles the lineup, not whether the advice came in time."""
+    made.page(3, "2026-09-28-sunday", *UNMADE,
+              kickoffs={"5": "Time to be announced"})
+    made.log("alert-sunday.log", digest(*WEEK3, day="2026-09-27"))
+    path = answer(made, GIVEN % FIVE)
+    assert [tuple(x) for x in made.build(answers=path).swaps] == [
+        (3, "Eli Elm", "Abe Alder", 5, "no kickoff")]
+    text = made.text(answers=path)
+    assert "Added up" not in text and "may have come too late" in text
+
+
+def test_the_digests_own_pairs_are_kept_in_a_week_jeff_gave(made):
+    """Saturday: Alder for Katsura, both played. Sunday: Elm for Cedar. By
+    name it would be Alder against Cedar."""
+    made.page(3, "2026-09-28-sunday", *UNMADE,
+              kickoffs={"2": SAT["2"], "8": SAT["8"]})
+    made.log("gameday.log", digest(
+        ["1", "2", "4", "6", "7"], ["8", "5"], [("2", "8")], **SAT_LOG))
+    made.log("alert-sunday.log", digest(
+        ["1", "8", "5", "6", "7"], ["2", "4"], [("5", "4")],
+        day="2026-09-27", locked=("2", "8")))
+    path = answer(made, GIVEN % FIVE.replace("Abe Alder", "Cal Cedar"))
+    assert sorted(tuple(x) for x in made.build(answers=path).swaps) == [
+        (3, "Abe Alder", "Kit Katsura", -10, ""),
+        (3, "Eli Elm", "Cal Cedar", 7, "")]
+
+
+@pytest.mark.parametrize("locked, who", [
+    (("4",), "Cal Cedar had already played when the digest of Sunday 11:45 "
+             "came, and it had him in the lineup"),
+    (("2",), "Abe Alder had already played when the digest of Sunday 11:45 "
+             "came, and it had him on the bench")])
+def test_an_answer_against_a_locked_lineup_stops(made, locked, who):
+    made.log("alert-sunday.log", digest(*UNMADE, day="2026-09-27",
+                                        locked=locked))
+    with pytest.raises(ValueError, match=who):
+        made.build(answers=answer(made, GIVEN % FIVE))

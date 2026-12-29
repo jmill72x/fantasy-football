@@ -485,10 +485,13 @@ relies on these alone.
         - First Player           # as CBS spells him
         - Example defense        # a defense
     ```
-    Take it from CBS's matchup page if he can. A name that was not on that week's team, or a
-    wrong number of starters, stops the command. The file is private, like the page.
-  - Read its "Missing" section first (the command prints it too). It should name weeks 2 and 15 (no Sunday digest) and
-    nothing else. If week 17 is there too, the Tuesday job did not collect it.
+    Take it from CBS's matchup page if he can. The command stops on a name that was not on
+    that week's team, a wrong number at a position, a week typed twice, or a lineup that a
+    digest shows was already locked another way. The file is private, like the page.
+  - Read its "Missing" section first (the command prints it too). It should name weeks 2 and
+    15 (no Sunday digest). If week 17's results are there too, the Tuesday job did not
+    collect them. "What came of every move in week 17" means that an earlier digest's move
+    could not be placed: ask Jeff what he started, or leave the line as it is.
   - Run it again after sweep 1, for the late stat corrections.
   - For another season, `season_page.UNDATED` needs no entry: every digest is dated now.
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.

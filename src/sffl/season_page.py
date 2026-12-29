@@ -351,6 +351,18 @@ def _page_keys(rows):
     return {_same((kind_of(r.slot), r.name)) for r in rows}
 
 
+class _OneOfEach(yaml.SafeLoader):
+    """YAML keeps the last of two equal keys, so a week typed twice would
+    lose a lineup without a word."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [key.value for key, _value in node.value]
+        for key in keys:
+            if keys.count(key) > 1:
+                raise ValueError("has %r twice" % key)
+        return super(_OneOfEach, self).construct_mapping(node, deep)
+
+
 def read_answers(path, season):
     """{week: [names]}: the lineups Jeff gave himself, for a week the saved
     pages cannot settle. The file (the runbook has an example):
@@ -364,9 +376,11 @@ def read_answers(path, season):
 
     try:
         with open(path) as fh:
-            raw = yaml.safe_load(fh)
+            raw = yaml.load(fh, Loader=_OneOfEach)
     except OSError:
         refuse("cannot be read")
+    except ValueError as e:
+        refuse(e)
     except yaml.YAMLError:
         refuse("is not valid YAML")
     if not isinstance(raw, dict) or set(raw) != {"season", "weeks"}:
@@ -426,15 +440,17 @@ class Season(object):
         self.roster = {w: self._roster(w) for w in self.weeks}
         self.lineup = {w: self._ids(lineup_at(self.digests[w][-1]))
                        for w in self.weeks if w in self.digests}
-        self.told = {w: self._answer(w, names, lg.starters)
+        self.told = {w: self._answer(w, names, lg)
                      for w, names in sorted((answers or {}).items())}
         self.lineup.update(self.told)
-        # Weeks where a starter without a projection hides a move's other half.
-        self.unclear = set()
-        self.swaps =[s for w in self.weeks if w in self.digests
+        # Weeks where a starter without a projection or a match on the results
+        # pages hides one half of a move, and weeks where an earlier digest's
+        # move can't be settled. The page names both.
+        self.unclear, self.unsettled = set(), set()
+        self.swaps = [s for w in self.weeks if w in self.digests
                       for s in self._swaps(w)]
 
-    def _answer(self, week, names, starters):
+    def _answer(self, week, names, lg):
         """The ids of a lineup Jeff gave: players of that week's team only."""
         where = "your lineup for week %d" % week
         if week not in self.weeks or not self.roster[week]:
@@ -451,9 +467,29 @@ class Season(object):
                     "Team QB\", a defense \"Name defense\")" % (
                         where, name, "more than one" if mine else "not one"))
             found += mine
-        if len(set(found)) != starters or len(found) != starters:
+        if len(set(found)) != lg.starters or len(found) != lg.starters:
             raise ValueError("%s: %d different starters, not %d"
-                             % (where, len(set(found)), starters))
+                             % (where, len(set(found)), lg.starters))
+        slots = [kind_of(eligible[0]) for _slot, eligible in lg.lineup]
+        kinds = [kind_of(self.points.players[pid].pos) for pid in found]
+        for kind in slots:
+            if kinds.count(kind) != slots.count(kind):
+                raise ValueError("%s: %d %s, not %d" % (
+                    where, kinds.count(kind), kind, slots.count(kind)))
+        # Whoever had kicked off by the last digest was fixed by then.
+        for digest in self.digests.get(week, [])[-1:]:
+            now = lineup_at(digest)
+            for key in now | set(digest.bench):
+                pid = self._id(key)
+                if pid and (key in now) != (pid in found) and (
+                        key in digest.locked
+                        or self._started(week, key, digest.when)):
+                    raise ValueError(
+                        "%s: %s had already played when the digest of %s "
+                        "came, and it had him %s" % (
+                            where, _key_label(key),
+                            digest.when.strftime("%A %H:%M"),
+                            "in the lineup" if key in now else "on the bench"))
         return set(found)
 
     def _id(self, key):
@@ -506,7 +542,8 @@ class Season(object):
         if any(begun):
             return "too late"
         if week in self.told:
-            return ""
+            # His word settles the lineup, not whether the advice was in time.
+            return "no kickoff" if None in begun else ""
         now, same_week = self._later_lineup(digest)
         if _same(start) in now:
             if _same(sit) in now:
@@ -547,16 +584,19 @@ class Season(object):
 
     def _moves(self, week):
         """[(digest, start, sit)]: for each player, what the latest digest
-        before his kickoff advised. Nobody is in two of them."""
+        before his kickoff advised. Nobody is in two of them. A week with an
+        earlier digest's move that this can't place goes in `unsettled`."""
         digests = self.digests[week]
         last = digests[-1]
+        lineup = {_same(key) for key in lineup_at(last)}
 
         def closed(digest, start, sit):
             """Too late when that digest came: until 2026-12-26 a digest still
-            advised moving a player who had played."""
-            return bool(digest.locked & {start, sit}) or any(
-                self._started(week, key, digest.when)
-                for key in (start, sit) if key)
+            advised moving a player who had played. None: not known."""
+            begun = [key in digest.locked
+                     or self._started(week, key, digest.when)
+                     for key in (start, sit) if key]
+            return any(begun) or (None if None in begun else False)
 
         found, late = [], []
         for i in range(len(digests) - 1, -1, -1):
@@ -564,16 +604,29 @@ class Season(object):
             for start, sit in self._paired(digest):
                 if closed(digest, start, sit):
                     late.append((digest, start, sit))
+                    continue
+                if digest is last:
+                    found.append((digest, start, sit))
+                    continue
                 # An earlier digest's word counts only once a kickoff has
                 # closed the move, unmade: else the next digest's does.
-                elif digest is last or (
-                        closed(digests[i + 1], start, sit)
-                        and start not in lineup_at(last)
-                        and sit in lineup_at(last)):
+                after = digests[i + 1]
+                shut = closed(after, start, sit)
+                if shut is False or shut is None and start in {
+                        s for s, _sit in after.swaps}:
+                    continue
+                has_start, has_sit = _same(start) in lineup, _same(sit) in lineup
+                if has_start and not has_sit:
+                    continue    # made
+                if shut and has_sit and not has_start:
                     found.append((digest, start, sit))
+                else:
+                    self.unsettled.add(week)
         out, used = [], set()
         for digest, start, sit in found + late:
             if used & {start, sit}:
+                if (digest, start, sit) in found:
+                    self.unsettled.add(week)
                 continue
             if digest.unscored and any(s is None for _a, s in digest.swaps):
                 self.unclear.add(week)
@@ -598,19 +651,30 @@ class Season(object):
     def _told_moves(self, week, moves):
         """The digest's lineup against the one Jeff gave, player by player."""
         last = self.digests[week][-1]
-        said = {pid: last for pid in self._ids(last.best)}
+        keys = last.best + [key for m in moves for key in m[1:] if key]
+        if last.unscored or None in [self._id(key) for key in keys]:
+            # Its lineup has a gap that isn't its advice.
+            self.unclear.add(week)
+            return []
+        said = {self._id(key): last for key in last.best}
         for digest, start, sit in moves:
             if digest is not last:
-                said.pop(self._id(sit), None)
+                if sit:
+                    said.pop(self._id(sit), None)
                 said[self._id(start)] = digest
-        self.unclear.discard(week)
+        its, his = set(said) - self.told[week], self.told[week] - set(said)
         out = []
+        # The digest's own pairs first, then whoever is left, by name.
+        for digest, start, sit in moves:
+            if sit and self._id(start) in its and self._id(sit) in his:
+                its.remove(self._id(start))
+                his.remove(self._id(sit))
+                out.append((digest, start, sit))
         for kind in ("TQB", FLEX, "K", "DST"):
             starts, sits = [
                 sorted((self.points.players[pid].name, pid) for pid in pids
                        if kind_of(self.points.players[pid].pos) == kind)
-                for pids in (set(said) - self.told[week],
-                             self.told[week] - set(said))]
+                for pids in (its, his)]
             for start, sit in itertools.zip_longest(starts, sits):
                 out.append((said[start[1]] if start else last,
                             (kind, start[0]) if start else None,
@@ -813,7 +877,7 @@ class _Page(object):
             lines += ["", "Not counted:", ""]
             lines += ["%s %s" % (self.move(x), _NOT_COUNTED[x.why])
                       for x in others]
-        same = sorted(set(s.digests) - s.unclear - {
+        same = sorted(set(s.digests) - s.unclear - s.unsettled - {
             x.week for x in s.swaps if x.why != "taken"})
         if same:
             lines += ["", "In %s your lineup was the digest's."
@@ -906,8 +970,13 @@ class _Page(object):
                                      week, day.strftime("%A")))
         if s.unclear:
             lines.append("- What you had against the digest in %s: it had no "
-                         "projection for one of your starters, so its moves "
-                         "are not counted." % weeks_text(s.unclear))
+                         "projection for one of your starters, or a player "
+                         "was not matched to CBS's results, so not every move "
+                         "is counted." % weeks_text(s.unclear))
+        if s.unsettled:
+            lines.append("- What came of every move in %s: an earlier digest "
+                         "there advised one that a later one no longer shows, "
+                         "so it is not counted." % weeks_text(s.unsettled))
         no_team = [w for w in self.pts.weeks if not s.roster[w]]
         if no_team:
             lines.append("- Who was on your team in %s. Nobody gets points "
