@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2330` passed
+- full_suite: `2337` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af, 8c7d83b, 2b92c29); its last leftovers on `john/league-lows-1230` (board a8e2c128), wanted live by Tue 2027-01-12
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af, 8c7d83b, 2b92c29, 2939c3e); three small ones on `john/january-notes-1230` (board 5889c5de), wanted live by Tue 2027-01-12
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -101,15 +101,23 @@ No plist changed, so nothing needs an install.
   among those that "stay", and as no morning mends it, the note says "It tries the rest again" only when there is a rest, and else nothing
   about trying again. `Step.damaged` in `collect.py` carries the week; the weekly note leaves out
   its line about a rerun then.
-- **Three leftovers of that** (board a8e2c128, 2026-12-30, on `john/league-lows-1230`). "Neither
+- **Three leftovers of that** (board a8e2c128, 2026-12-30, in main as 2939c3e). "Neither
   has a good one" is said only when both were looked at: a folder of the weeks that isn't there,
   or anything on the way that can't be opened, reads "couldn't be checked" (`_good_copy` and
   `_ON_THE_PI` in `collect.py`). A week with two damaged copies gets the worst of its answers
-  (none, not known, a place). And a Pi that comes and goes sends no more notes: next to a damaged
+  (none, not known, the places). And a Pi that comes and goes sends no more notes: next to a damaged
   copy neither "couldn't be checked" nor a backup that failed that morning is news. The record's
   `"backups"` holds the last real answer for each week, so "the Pi", then no answer, then "none"
-  still sends the second note. The price: when the first note said "couldn't be checked", what is
-  found out later is only in the log.
+  still sends the second note.
+- **Three more small ones** (board 5889c5de, 2026-12-30, on `john/january-notes-1230`).
+  "Couldn't be checked" that turns into "neither has a good one" is sent, once
+  (`_say_failed_sweep`); that a good one was found after all is still only in the log. An answer
+  kept from last January counts for nothing (the season is the one in `"said"`). "You hear from it
+  when that changes" is left out when only backup copies are left to make beside a damaged one,
+  because no note follows then (`news` in `_ending`). And two damaged copies of one week with good
+  backups in different places name both: "John puts them back from the Pi and the private repo".
+  Known and left: when a second kind of note says "couldn't be checked" about a week that Jeff
+  already heard neither place has, "neither" the next morning isn't said again.
 - **On the last morning** `_copy_kept` also checks the mini's copies that a recorded sweep made,
   so a rollover confirmed on 01-31 can't say "nothing is missing" over a damaged one. When a
   sweep broke that day with everything in and copied, the note says that nothing is left to do.
@@ -239,8 +247,8 @@ Off `a858568`, one staged step per board item.
   job tell Jeff once between them (`"mistyped"` in the sweeps' record) and log it every run.
   A run of either that finds nothing mistyped clears that, so the same mistake later is said
   again. With a `trade_deadline` that can't be read the Tuesday digest has no trade tips and says
-  why in one line, because they could come after the real deadline (both: board a8e2c128, on
-  `john/league-lows-1230`). Without `week1`, `collect` takes 9 September as the start of the
+  why in one line, because they could come after the real deadline (both: board a8e2c128, in
+  main as 2939c3e). Without `week1`, `collect` takes 9 September as the start of the
   weekly check. The 31 archived digests replay word for word as on 2b92c29, each on its own day,
   trade tips included. **Not covered:** a league file that can't be loaded at
   all (broken YAML, a missing key) still stops the digest and `collect`. Once `DEFAULT_LEAGUE`

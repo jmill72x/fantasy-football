@@ -476,6 +476,8 @@ def _said(home):
 AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
          "changes.")
 REST = AGAIN.replace("tries again", "tries the rest again")
+# Only backup copies are left to make, and no note follows when they are.
+QUIET = " It tries the rest again each morning at 9:00 AM."
 LAST = " That was the last try by itself; John takes it by hand."
 LAST_NUMBERS = "The season's last numbers"
 COPY_FAILED = "A copy of the season's numbers failed"
@@ -1149,7 +1151,7 @@ def test_a_damaged_copy_on_the_mini_is_no_failed_backup(january, pi):
     assert _said(january.home)[1:] == (
         COPY_FAILED, "info", "Weeks 1 to 18 are in, but t" + (DAMAGED % 3)[2:]
         + ("" if pi == "up" else
-           " Not every backup copy could be made or checked." + REST))
+           " Not every backup copy could be made or checked." + QUIET))
     assert _saved(january).get("2027-01-13") is None
     # The same damage is no other news, and once it is put back all is well.
     r, _urls = january("2027-01-15")
@@ -1159,6 +1161,28 @@ def test_a_damaged_copy_on_the_mini_is_no_failed_backup(january, pi):
     r, urls = january("2027-01-16")
     assert (r.returncode, urls) == (0, [])
     assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_a_note_promises_news_only_where_news_will_come(january):
+    # Beside week 3's damaged copy and the Pi: a copy the mini can't check.
+    down = january.home.home / "pi-down"
+    down.write_text("")                     # so that the sweep stays open
+    january("2027-01-13")
+    _alerts(january.home)
+    _damage(january, 3)
+    closed = january.weeks / "wk05" / "2027-01-13-backfill" / "MANIFEST.sha256"
+    closed.chmod(0)
+    january("2027-01-14")
+    words = DAMAGED % 3 + " Not every backup copy could be made or checked."
+    assert _said(january.home)[-1] == (
+        "Weeks 1 to 18 are in, but t" + MINI[2:] + words + REST)
+    closed.chmod(0o600)
+    january("2027-01-15")                   # the news it promised
+    assert _said(january.home)[-1] == (
+        "Weeks 1 to 18 are in, but t" + words[2:] + QUIET)
+    down.unlink()                           # and what comes without any
+    r, _urls = january("2027-01-16")
+    assert r.returncode == 1 and _alerts(january.home) == []
 
 
 def test_two_damaged_copies_and_a_week_that_is_missing(january):
@@ -1237,7 +1261,7 @@ def test_the_note_names_the_backup_that_has_a_damaged_week(january, repo, pi,
     assert _said(january.home)[1:] == (
         COPY_FAILED, "info", "Weeks 1 to 18 are in, but t" + words[2:]
         + ("" if pi is not None else
-           " Not every backup copy could be made or checked." + REST))
+           " Not every backup copy could be made or checked." + QUIET))
     where = ("the Pi" if pi == "GOOD" else
              "none" if words == GONE % 3 else "not known")
     assert "COLLECT FAILED archive 2027-01-13-backfill: checksum mismatch in" \
@@ -1365,7 +1389,8 @@ def test_where_a_good_copy_is_looked_for(tmp_path, asked, state, answer):
 
 @pytest.mark.parametrize("answers,worst", [
     (["the Pi", ""], ""), (["the Pi", None], None), ([None, ""], ""),
-    (["the Pi", None, ""], ""), (["the Pi", "the Pi"], "the Pi")])
+    (["the Pi", None, ""], ""), (["the Pi", "the Pi"], "the Pi"),
+    (["the Pi", "the private repo"], "the Pi and the private repo")])
 def test_two_damaged_copies_of_one_week_say_the_worst(answers, worst):
     from sffl import collect as col
     for order in (answers, answers[::-1]):
@@ -1378,11 +1403,21 @@ def test_two_damaged_copies_of_one_week_say_the_worst(answers, worst):
             4: worst, 5: "the private repo"}
 
 
+def test_the_note_names_both_places_of_two_damaged_copies():
+    assert cli._damage({3: "the Pi and the private repo", 5: "the Pi"}) == (
+        " The Mac mini's own copies of week 3 are damaged; John puts them back "
+        "from the Pi and the private repo."
+        + (DAMAGED % 5).replace("the private repo", "the Pi"))
+
+
 @pytest.mark.parametrize("mornings", [
     # {a damaged week: where its good copy is}, and whether Jeff hears of it.
     [("the Pi", True), (None, False), ("the Pi", False), ("", True),
      (None, False), ("", False), (None, False), ("the private repo", True)],
     [(None, True), ("the Pi", False), (None, False), ("", True)],
+    # Straight from "couldn't be checked" to none: said, and said once.
+    [(None, True), (None, False), ("", True), (None, False), ("", False)],
+    [(None, True), ("", "fails"), ("", True), ("", False)],
     # A note that didn't go out is tried again.
     [("the Pi", True), ("", "fails"), ("", True), (None, False)]])
 def test_only_another_answer_about_a_backup_is_news(tmp_path, monkeypatch,
@@ -1400,6 +1435,41 @@ def test_only_another_answer_about_a_backup_is_news(tmp_path, monkeypatch,
     # With nothing damaged any more the answers are forgotten.
     assert cli._say_failed_sweep("t", "w", "the same", [], False, {}) == []
     assert "backups" not in offseason.load_done()
+
+
+def test_an_answer_from_last_january_silences_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(offseason, "STATE", str(tmp_path / "s.json"))
+    sent = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda *a, **_k: sent.append(a) or [])
+    for day, backup, notes in (("2027-01-14", "", 1), ("2028-01-13", None, 2),
+                               ("2028-01-14", "", 3), ("2028-01-15", "", 3)):
+        today = datetime.date.fromisoformat(day)
+        monkeypatch.setattr("sffl.season.today", lambda today=today: today)
+        cli._say_failed_sweep("t", "w", "the same", [], False, {3: backup})
+        assert len(sent) == notes, day
+
+
+def test_that_neither_place_has_a_good_copy_is_said_once_it_is_known(january):
+    # Week 3 is damaged on the mini, the private repo has no copy of it, and
+    # the Pi is down on the first morning.
+    down = january.home.home / "pi-down"
+    down.write_text("")                     # so that the sweep stays open
+    january("2027-01-13")
+    _alerts(january.home)
+    _damage(january, 3)
+    _spoil(january, 3, "gone")
+    (january.home.home / "pi-copy").write_text("NONE")
+    january("2027-01-14")
+    assert (UNKNOWN % 3)[2:] in _said(january.home)[-1]
+    down.unlink()
+    january("2027-01-15")
+    assert _said(january.home) == (
+        "collect-failed", COPY_FAILED, "info",
+        "Weeks 1 to 18 are in, but t" + (GONE % 3)[2:])
+    for day in ("2027-01-16", "2027-01-17"):
+        january(day)
+        assert _alerts(january.home) == [], day
 
 
 def test_a_pi_that_comes_and_goes_sends_no_note_each_time(january):

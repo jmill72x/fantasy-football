@@ -530,10 +530,15 @@ relies on these alone.
       was found, and one of the two couldn't be looked at. The Pi didn't answer, or a folder there
       or in the private repo (`~/Projects/fantasy-football-data/<season>/cbs/weekly`) is gone or
       can't be opened. Look at both by hand once they are back (`sha256sum -c MANIFEST.sha256` in
-      the unit's folder), then do one of the above. No second note comes when a later morning
-      finds the answer, so read `good backup:` in `logs/cbs-login.log`.
-    - **A week with two damaged copies** gets the worst of their two answers in the note. The log
-      has a line for each.
+      the unit's folder), then do one of the above. When a later morning finds that neither has a
+      good one, Jeff gets that note, once. When it finds a good one no note comes, so read
+      `good backup:` in `logs/cbs-login.log`.
+    - **`It tries the rest again each morning at 9:00 AM.`** and nothing about hearing from it:
+      only backup copies are left to make, and no note says that they were. The log does.
+    - **A week with two damaged copies** gets the worst of their two answers in the note. With a
+      good backup of each, but in different places, it names both (`copies of week 3 are damaged;
+      John puts them back from the Pi and the private repo`). The log has a line for each, which
+      says which is where.
   - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.

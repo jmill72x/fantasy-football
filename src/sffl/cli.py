@@ -612,12 +612,15 @@ def _copy_trouble(steps):
 
     bad = col.failed(steps)
     where = [step.where for step in bad if step.damaged is None]
-    damaged = {}
+    found = {}
+    for step in bad:
+        if step.damaged is not None:
+            found.setdefault(step.damaged, set()).add(step.backup)
     # One week can have two damaged copies. Its worst answer counts (none, then
-    # not known, then a place), so no note promises what one of them lacks.
-    for step in sorted((s for s in bad if s.damaged is not None),
-                       key=lambda s: {"": 0, None: 1}.get(s.backup, 2)):
-        damaged.setdefault(step.damaged, step.backup)
+    # not known, then each place), so no note promises what one of them lacks.
+    damaged = {week: "" if "" in places else None if None in places
+               else " and ".join(sorted(places))
+               for week, places in found.items()}
     return CopyTrouble(
         "archive" in where, any(name != "archive" for name in where), damaged)
 
@@ -633,8 +636,10 @@ def _damage(damaged, rolled=False):
         alike.setdefault(backup, []).append(week)
     words = ""
     for backup, weeks in alike.items():
+        # Two places are two copies, also of one week.
         copies, are, them, ones = (("copy", "is", "it", "a good one")
-                                   if len(weeks) == 1 else
+                                   if len(weeks) == 1
+                                   and " and " not in (backup or "") else
                                    ("copies", "are", "them", "good ones"))
         words += " The Mac mini's own %s of %s %s damaged" % (
             copies, weeks_text(weeks), are)
@@ -673,15 +678,16 @@ def _stay(kept, trouble):
         "%s, but n%s" % ("" if trouble.mini else " on the Mac mini", NO_COPY))
 
 
-def _ending(last_try, finished=False, damaged=False, more=True):
+def _ending(last_try, finished=False, damaged=False, more=True, news=True):
     """What happens next. `finished`: everything is in and copied. `damaged`: a
     copy on the mini is, and a morning mends only what else there is, if there
-    is any `more`."""
+    is any `more`. `news`: whether a note follows once that is mended."""
     if not last_try:
         if damaged and not more:
             return ""
-        return (" It tries %sagain each morning at 9:00 AM. You hear from it "
-                "when that changes." % ("the rest " if damaged else ""))
+        return " It tries %sagain each morning at 9:00 AM.%s" % (
+            "the rest " if damaged else "",
+            " You hear from it when that changes." if news else "")
     return " That was the last try by itself" + (
         ", and nothing is left to do." if finished
         else "; John takes it by hand.")
@@ -721,16 +727,20 @@ def _say_failed_sweep(title, words, about, due, last_try, damaged=None):
     `damaged`: `CopyTrouble.damaged`, whose weeks are in `about`. Another
     answer for one of them is news too, but "couldn't be checked" is no answer:
     a Pi that comes and goes would send a note each time. So each week is held
-    against the last answer it had."""
+    against the last answer it had this season. After none at all, only that
+    neither place has a good copy is news."""
     from sffl import offseason, season
 
-    about = "%d %s: %s" % (season.season_for(season.today()),
-                           [s.day.isoformat() for s in due], about)
-    last = offseason.load_done().get("backups")
-    last = last if isinstance(last, dict) else {}
+    year = "%d " % season.season_for(season.today())
+    about = "%s%s: %s" % (year, [s.day.isoformat() for s in due], about)
+    done = offseason.load_done()
+    last = done.get("backups")
+    last = last if isinstance(last, dict) and str(
+        done.get("said")).startswith(year) else {}
     backups = {str(week): last.get(str(week)) if backup is None else backup
                for week, backup in (damaged or {}).items()}
-    moved = any(last.get(week) not in (None, backup)
+    moved = any(backup != last.get(week)
+                and (backup == "" or last.get(week) is not None)
                 for week, backup in backups.items())
     problems = _tell_once("said", about, title, words, last_try or moved,
                           backups=backups)
@@ -1198,7 +1208,8 @@ def _sweep(args, capture_fn, runner):
             # comes and goes.
             kind = ("rolled over" if earlier else "in") + (kind or " backup")
             rest = _ending(last_try, damaged=bool(trouble.damaged),
-                           more=trouble.mini or trouble.backup)
+                           more=trouble.mini or trouble.backup,
+                           news=trouble.mini or not trouble.damaged)
         else:
             seen, why = _why_missing(left, shown, refused, unread)
             kind = seen + kind
