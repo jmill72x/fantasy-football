@@ -212,6 +212,48 @@ def test_end_to_end_cli_into_scratch_archive_and_bare_repo(
     assert _git("rev-parse", "HEAD", cwd=repo) == head
 
 
+@pytest.mark.parametrize("old,new,name", [
+    ("week1: 2026-09-09", 'week1: "2026-09-09"', "week1"),
+    ("week1: 2026-09-09", "week1: 2026-09-09 13:00:00", "week1"),
+    ("last_week: 17", "last_week: soon", "last_week"),
+    ("trade_deadline: 2026-12-10", "trade_deadline: soon", "trade_deadline")])
+def test_a_mistyped_league_file_costs_no_page(
+        tmp_path, captures, monkeypatch, capsys, old, new, name):
+    """Both units of a Tuesday are filed, the run is no failure, and the log
+    says it every time. Without --notify nobody is told (board c2e043e5)."""
+    d, since = captures
+    text = open("leagues/sffl/2026.yaml").read()
+    assert text.count(old) == 1
+    (tmp_path / "league.yaml").write_text(text.replace(old, new))
+
+    def cbs(urls, out_dir, profile_dir):
+        os.makedirs(out_dir, exist_ok=True)
+        (key, url), = urls.items()
+        path = os.path.join(out_dir, key + ".txt")
+        with open(path, "w") as fh:
+            fh.write(_results(1)[key[len("results-"):]])
+        return {url: path}
+
+    def never(*_a, **_k):
+        raise AssertionError("nobody asked for a note")
+
+    monkeypatch.setattr("sffl.capture.capture", cbs)
+    monkeypatch.setattr("sffl.notify.deliver", never)
+    for _again in range(2):
+        assert main(["collect", "--kind", "tuesday", "--week", "1",
+                     "--since", str(since), "--results-week", "1",
+                     "--date", "2026-09-15", "--captures", str(d),
+                     "--league", str(tmp_path / "league.yaml"),
+                     "--archive", str(tmp_path / "archive"),
+                     "--no-repo", "--no-pi"]) == 0
+        out, err = capsys.readouterr()
+        assert "COLLECT DONE: 2 unit(s), no failures" in out
+        assert "league.yaml: %s can't be read and counts" % name in err
+    weeks = tmp_path / "archive" / "2026" / "cbs-weekly"
+    assert os.listdir(str(weeks / "wk01")) == ["2026-09-15-results"]
+    assert os.listdir(str(weeks / "wk02")) == ["2026-09-15-tuesday"]
+
+
 def test_no_fresh_capture_collects_nothing_and_is_not_a_failure(
         tmp_path, captures, data_repo, capsys):
     d, _ = captures
@@ -273,6 +315,27 @@ def test_pi_down_still_archives_and_commits(tmp_path, captures, data_repo):
     assert by == {"archive": col.OK, "pi": col.FAILED, "repo": col.OK,
                   "commit": col.OK, "push": col.OK}
     assert "timed out" in col.failed(steps)[0].detail
+
+
+def test_a_damaged_copy_names_its_backup_in_the_log_and_the_note(
+        tmp_path, captures, data_repo, monkeypatch, capsys):
+    d, since = captures
+    repo, _bare = data_repo
+    said = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda _kind, _title, words, **_k: said.append(words))
+    argv = ["collect", "--kind", "tuesday", "--week", "6", "--since",
+            str(since), "--date", "2026-10-20", "--captures", str(d),
+            "--archive", str(tmp_path / "a"), "--data-repo", str(repo),
+            "--no-pi", "--notify"]
+    assert main(argv) == 0 and said == []
+    unit = tmp_path / "a/2026/cbs-weekly/wk07/2026-10-20-tuesday"
+    (unit / "K.txt").write_text("damaged")
+    assert main(argv) == 1
+    assert "K.txt; good backup: the private repo\n" in capsys.readouterr().out
+    assert said[0].endswith(
+        "Nothing was overwritten. The Mac mini's own copy of week 7 is "
+        "damaged; John puts it back from the private repo.")
 
 
 def test_failed_push_is_reported_and_goes_out_with_the_next_run(

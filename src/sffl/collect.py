@@ -57,7 +57,9 @@ class Step(object):
     """One destination's outcome for one unit (or the repo's commit/push).
 
     `damaged`: the week of a unit that is in the archive and doesn't match its
-    own checksums, else None. No rerun replaces it.
+    own checksums, else None. No rerun replaces it. `backup` is where a good
+    copy of it is ("the private repo" or "the Pi"), "" when neither has one, and
+    None when that isn't known (`find_backups`).
     """
 
     def __init__(self, where, unit, status, detail="", damaged=None):
@@ -66,6 +68,7 @@ class Step(object):
         self.status = status
         self.detail = detail
         self.damaged = damaged
+        self.backup = None
 
     def line(self):
         return "COLLECT %s %s %s%s" % (
@@ -138,6 +141,8 @@ def verify_manifest(folder):
     path = os.path.join(folder, MANIFEST)
     if not os.path.isfile(path):
         return "no %s in %s" % (MANIFEST, folder)
+    if not os.path.getsize(path):       # a copy that was cut off
+        return "an empty %s in %s" % (MANIFEST, folder)
     bad = []
     with open(path) as fh:
         for line in fh:
@@ -513,6 +518,47 @@ def collect_units(units, archive_root, season, repo=None, pi_host=None,
         msg = message or "chore: automated: collect %s CBS pages" % season
         steps.extend(commit_and_push(repo, to_commit, msg, push, runner))
     return steps
+
+
+def _backup_of(season, week, unit, repo, pi_host, runner):
+    """`Step.backup` for one unit. A copy is good when it matches its own
+    checksums. The Pi is asked only when the private repo has none."""
+    known = bool(repo and pi_host)
+    try:
+        if repo and verify_manifest(os.path.join(
+                repo, str(season), "cbs", "weekly", week_dir(week),
+                unit)) is None:
+            return "the private repo"
+    except ValueError:                  # a garbled checksum list
+        pass
+    except OSError:
+        known = False
+    if pi_host:
+        try:
+            folder = shlex.quote("%s/%s/cbs-weekly/%s/%s" % (
+                pi_root(pi_host, runner), season, week_dir(week), unit))
+            proc = _ssh(pi_host, "if [ ! -e %s ]; then echo NONE; elif cd %s && "
+                        "sha256sum -c --status %s; then echo GOOD; else echo "
+                        "BAD; fi" % (folder, folder, MANIFEST), runner)
+            state = (proc.stdout or "").strip()
+            if proc.returncode == 0 and state == "GOOD":
+                return "the Pi"
+            if proc.returncode != 0 or state not in ("NONE", "BAD"):
+                known = False
+        except (OSError, subprocess.SubprocessError):
+            known = False
+    return "" if known else None
+
+
+def find_backups(steps, season, repo, pi_host, runner=subprocess.run):
+    """Look where a good copy is of each unit in `steps` that is damaged in the
+    archive, and say it in the step."""
+    for step in steps:
+        if step.damaged is not None:
+            step.backup = _backup_of(season, step.damaged, step.unit, repo,
+                                     pi_host, runner)
+            step.detail += "; good backup: %s" % (
+                "not known" if step.backup is None else step.backup or "none")
 
 
 def failed(steps):

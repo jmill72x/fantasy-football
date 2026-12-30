@@ -289,7 +289,8 @@ def _cmd_season_page(args):
 
     lg = load_league(args.league)
     if not lg.week1 or not lg.last_week:
-        raise ValueError("%s needs week1 and last_week" % args.league)
+        raise ValueError("%s needs week1 (a date, without quotes or a time) "
+                         "and last_week (a number)" % args.league)
     out = _private_out_dir(args.out)
     answers = os.path.expanduser(
         args.answers or os.path.join(
@@ -432,7 +433,9 @@ def _cmd_collect(args, capture_fn=None, runner=None):
                          "backfill: the week's projections and actual "
                          "results as CBS served them on %s" % day))
         # Before week 1 a Tuesday run asks for a week nobody has played yet.
-        begun = lg.week1 is None or day >= lg.week1
+        # Without the date: week 1 starts on 3 to 9 September, so its Tuesday
+        # is never before the 9th, and the Tuesday before it never after the 8th.
+        begun = day >= (lg.week1 or datetime.date(season, 9, 9))
         read, doubtful = [], []
         for w, unit, pages, what in live:
             tmp = tmp or tempfile.mkdtemp(prefix="sffl-collect-")
@@ -473,12 +476,14 @@ def _cmd_collect(args, capture_fn=None, runner=None):
         if units:
             msg = "chore: automated: %s CBS pages, %s" % (
                 season, ", ".join(labels))
+            repo = (None if args.no_repo
+                    else os.path.expanduser(args.data_repo))
+            pi_host = None if args.no_pi else args.pi_host
             steps.extend(col.collect_units(
-                units, os.path.expanduser(args.archive), season,
-                repo=(None if args.no_repo
-                      else os.path.expanduser(args.data_repo)),
-                pi_host=None if args.no_pi else args.pi_host,
-                push=not args.no_push, message=msg, runner=runner))
+                units, os.path.expanduser(args.archive), season, repo=repo,
+                pi_host=pi_host, push=not args.no_push, message=msg,
+                runner=runner))
+            col.find_backups(steps, season, repo, pi_host, runner)
         if args.results_week and begun:
             # A week with nothing good on file is said twice a week, while CBS
             # still serves it.
@@ -502,6 +507,7 @@ def _cmd_collect(args, capture_fn=None, runner=None):
 
     for s in steps:
         print(s.line())
+    _say_mistyped(lg, args.league, args.notify)
     bad = col.failed(steps)
     if not bad:
         print("COLLECT DONE: %d unit(s), no failures" % len(units))
@@ -593,10 +599,11 @@ NO_COPY = "ot every backup copy could be made or checked."
 NOT_FILED = "he Mac mini couldn't file or check every page."
 
 # Where copying failed. `mini`: filing a page in the archive, or checking one
-# there. `backup`: the Pi or the private repo. `damaged`: the weeks whose copy
-# in the archive no longer matches its checksum, which no later try mends.
+# there. `backup`: the Pi or the private repo. `damaged`: {week: where a good
+# copy is (`collect.Step.backup`)} for the weeks whose copy in the archive no
+# longer matches its checksum, which no later try mends.
 CopyTrouble = collections.namedtuple("CopyTrouble", "mini backup damaged")
-NO_TROUBLE = CopyTrouble(False, False, ())
+NO_TROUBLE = CopyTrouble(False, False, {})
 
 
 def _copy_trouble(steps):
@@ -607,22 +614,43 @@ def _copy_trouble(steps):
     where = [step.where for step in bad if step.damaged is None]
     return CopyTrouble(
         "archive" in where, any(name != "archive" for name in where),
-        tuple(sorted({s.damaged for s in bad if s.damaged is not None})))
+        {s.damaged: s.backup for s in bad if s.damaged is not None})
 
 
-def _on_the_mini(trouble):
-    """What went wrong on the mini itself: "" or sentences that each start with
-    " The Mac mini"."""
+def _damage(damaged, rolled=False):
+    """What `CopyTrouble.damaged` means for Jeff: "" or sentences, each about
+    the weeks that are mended the same way. `rolled`: CBS has rolled over, so it
+    can't give a week again."""
     from sffl.season_page import weeks_text
 
-    words = " T" + NOT_FILED if trouble.mini else ""
-    if trouble.damaged:
-        words += (" The Mac mini's own %s of %s %s damaged; John puts %s back "
-                  "from a backup."
-                  % (("copy", weeks_text(trouble.damaged), "is", "it")
-                     if len(trouble.damaged) == 1 else
-                     ("copies", weeks_text(trouble.damaged), "are", "them")))
+    alike = {}
+    for week, backup in sorted(damaged.items()):
+        alike.setdefault(backup, []).append(week)
+    words = ""
+    for backup, weeks in alike.items():
+        copies, are, them, ones = (("copy", "is", "it", "a good one")
+                                   if len(weeks) == 1 else
+                                   ("copies", "are", "them", "good ones"))
+        words += " The Mac mini's own %s of %s %s damaged" % (
+            copies, weeks_text(weeks), are)
+        if backup:
+            words += "; John puts %s back from %s." % (them, backup)
+        elif backup is None:
+            words += ("; whether there is a good backup couldn't be checked, "
+                      "so John looks for one.")
+        else:
+            words += (", and neither the Pi nor the private repo has %s. John "
+                      % ones + ("saves what can still be read." if rolled else
+                                "takes %s from CBS again while CBS still has "
+                                "%s." % (them, them)))
     return words
+
+
+def _on_the_mini(trouble, rolled=False):
+    """What went wrong on the mini itself: "" or sentences, the first of which
+    starts with " The Mac mini"."""
+    return (" T" + NOT_FILED if trouble.mini else "") + _damage(
+        trouble.damaged, rolled)
 
 
 def _stay(kept, trouble):
@@ -684,23 +712,58 @@ def _say_failed_sweep(title, words, about, due, last_try):
     mornings in a row. The last try always speaks. Returns `deliver`'s
     problems; only a note that went out is remembered, with the season and the
     `due` sweeps' days, so it can't silence next January's first one."""
-    from sffl import offseason, season
-    from sffl.notify import deliver
+    from sffl import season
 
     about = "%d %s: %s" % (season.season_for(season.today()),
                            [s.day.isoformat() for s in due], about)
-    done = offseason.load_done()
-    if done.get("said") == about and not last_try:
+    problems = _tell_once("said", about, title, words, last_try)
+    if problems is None:
         print("SWEEP: the same as the last note, so nothing was sent")
         return []
+    return problems
+
+
+def _tell_once(key, about, title, words, always=False):
+    """Send Jeff a `collect-failed` note, unless the last one on record under
+    `key` was `about` the same thing: then None. Else `deliver`'s problems; only
+    a note that went out is recorded."""
+    from sffl import offseason
+    from sffl.notify import deliver
+
+    done = offseason.load_done()
+    if done.get(key) == about and not always:
+        return None
     problems = deliver("collect-failed", title, words, severity="info")
     if not problems:
         try:
-            offseason.save_done(dict(done, said=about))
+            offseason.save_done(dict(done, **{key: about}))
         except Exception as exc:        # then the next one is sent again
-            print("WARN: sweep: the note was not recorded (%s)"
-                  % type(exc).__name__, file=sys.stderr)
+            print("WARN: the note was not recorded (%s)" % type(exc).__name__,
+                  file=sys.stderr)
     return problems
+
+
+def _say_mistyped(lg, path, tell):
+    """Name what can't be read in the league file at `path` (`lg.mistyped`): in
+    the log every time and, with `tell`, to Jeff once. `collect` and the 09:00
+    job share the record, so he hears it from one of them."""
+    if not lg.mistyped:
+        return
+    print("WARN: %s: %s can't be read and counts as missing. A date goes in "
+          "bare, without quotes or a time, and a week as a number"
+          % (path, ", ".join(lg.mistyped)), file=sys.stderr)
+    if tell:
+        what = " and ".join(
+            {"week1": "the week-1 date", "last_week": "the last week",
+             "trade_deadline": "the trade deadline"}[key]
+            for key in lg.mistyped)
+        _tell_once(
+            "mistyped", "%d %s" % (lg.season, [
+                (key, str(lg.raw[key])) for key in lg.mistyped]),
+            "The league file has a typing mistake",
+            "In the %d league file %s can't be read, so for now the jobs work "
+            "without it. CBS's weekly pages are still collected. John corrects "
+            "it; there is nothing for you to do." % (lg.season, what))
 
 
 def _all_blank(left, refused):
@@ -769,11 +832,22 @@ def _copy_swept(args, lg, weeks, units, runner):
         runner=runner or subprocess.run)
 
 
+def _find_backups(args, lg, steps, runner):
+    """`collect.find_backups` for the steps of a sweep."""
+    import subprocess
+
+    from sffl import collect as col
+
+    col.find_backups(steps, lg.season, os.path.expanduser(args.data_repo),
+                     args.pi_host, runner or subprocess.run)
+
+
 def _copy_kept(args, lg, weeks, done, kept, runner, more=()):
     """The last try's copies of the weeks an earlier sweep has: `kept`, and the
     (week, unit)s of `more`. What a recorded sweep already copied isn't made
     again, but the mini's own copy of it is still held against its checksum,
-    which needs neither the Pi nor the private repo. Returns the steps."""
+    which needs the Pi and the private repo only if it fails. Returns the
+    steps."""
     from sffl import collect as col
 
     units = _never_copied(lg, done, kept)
@@ -848,6 +922,7 @@ def _say_stopped(args, runner=None):
                 try:
                     steps = _copy_kept(args, lg, sorted(since), done, kept,
                                        runner, more=units)
+                    _find_backups(args, lg, steps, runner)
                     for step in steps:
                         print(step.line())
                     trouble = _copy_trouble(steps)
@@ -883,6 +958,11 @@ def _cmd_sweep(args, capture_fn=None, runner=None):
     try:
         if args.stopped:
             raise TimeoutError
+        lg = load_league(args.league)
+        if {"week1", "last_week"} & set(lg.mistyped):
+            # Without them no sweep can be told to be due, on any day.
+            _say_mistyped(lg, args.league, not args.dry_run)
+            return 1
         return _sweep(args, capture_fn, runner)
     except Exception as exc:
         # The kind of error and where: its words could quote a page's row.
@@ -1036,6 +1116,7 @@ def _sweep(args, capture_fn, runner):
         steps.extend(_copy_kept(args, lg, weeks, done, kept, runner))
     else:
         copy(sorted(earlier.items()))
+    _find_backups(args, lg, steps, runner)
     trouble = _copy_trouble(steps)
     for step in steps:
         print(step.line())
@@ -1066,7 +1147,8 @@ def _sweep(args, capture_fn, runner):
         if earlier or not left:         # nothing but a copy is missing
             if earlier:
                 words = ("CBS has rolled over to the next season."
-                         + _on_the_mini(trouble) + _stay(kept, trouble))
+                         + _on_the_mini(trouble, rolled=True)
+                         + _stay(kept, trouble))
             elif trouble.mini or trouble.damaged:
                 words = "%s are in, but t%s%s" % (
                     name, _on_the_mini(trouble)[2:], _stay({}, trouble))
@@ -1081,7 +1163,7 @@ def _sweep(args, capture_fn, runner):
             if trouble.mini:
                 kind += " mini"
             if trouble.damaged:
-                kind += " damaged %s" % list(trouble.damaged)
+                kind += " damaged %s" % sorted(trouble.damaged.items())
             why += _on_the_mini(trouble)
             words = "%s are not all in: %d of %d results.%s" % (
                 name, n, len(weeks), why)
@@ -1123,7 +1205,7 @@ def _notify_collect_failure(bad, args):
     lines = [first]
     for s in bad[:6]:
         lines.append("- %s %s: %s" % (s.where, s.unit, s.detail[:160]))
-    words = "Nothing was overwritten."
+    words = "Nothing was overwritten." + _damage(_copy_trouble(bad).damaged)
     # A rerun mends neither a doubtful page nor a damaged copy on the mini.
     if not any(s.where == "check" or s.damaged is not None for s in bad):
         words += (" Rerunning the same collect fills in only the missing "
@@ -4371,8 +4453,10 @@ def _live_locks(text, week, lg):
         with open(path, "w") as fh:
             fh.write(text)
         locks = _game_locks(path, week, lg.season, lg.week1)
+        if locks.now is None:           # no usable clock: `problem` says so
+            return locks, {}
         shown = gameday.page_week(text)
-        if not gameday.shows(shown, lg.season, week, _eastern_now()):
+        if not gameday.shows(shown, lg.season, week, locks.now):
             return locks._replace(
                 problem="the team page shows week %d of %d, not week %d"
                 % (shown[1], shown[0], week) if shown else

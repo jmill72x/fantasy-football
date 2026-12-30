@@ -1245,6 +1245,24 @@ def test_no_trade_skips_the_block_entirely(alert_env, capsys):
     assert "TRADE TARGETS" not in out
 
 
+def test_a_mistyped_league_file_does_not_stop_the_tuesday_digest(
+        alert_env, capsys):
+    # A trade deadline in quotes did: it is compared with today's date.
+    text = open("leagues/sffl/2026.yaml").read()
+    for key, value in (("week1", "2026-09-09"), ("last_week", "17"),
+                       ("trade_deadline", "2026-12-10")):
+        old = "%s: %s" % (key, value)
+        assert text.count(old) == 1
+        text = text.replace(old, '%s: "%s"' % (key, value))
+    path = alert_env.tmp / "league.yaml"
+    path.write_text(text)
+    _rc, good = alert_env.run(capsys, "--kind", "tuesday", "--week1",
+                              "2026-09-09")
+    _rc, out = alert_env.run(capsys, "--kind", "tuesday", "--week1",
+                             "2026-09-09", "--league", str(path))
+    assert "BEST LINEUP" in out and out == good
+
+
 def test_the_alert_command_accepts_all_three_scheduled_kinds():
     # ops/ ships a plist per kind; a kind the CLI rejects is a job that fails
     # every week at 16:45 with a usage error nobody sees.

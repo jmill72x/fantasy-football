@@ -364,8 +364,14 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   alert from 2027-03-01 opens with `!! STALE SEASON VALUES` and exits non-zero.
 - Set `week1:` in the league profile to the same date, bare, without quotes. Commands run by
   hand take it from there, to tell which games have started; `tests/test_game_times.py` fails
-  if they differ. With a date in quotes `sffl week` still prints the lineup but suggests no
-  move (`the season's week-1 date can't be used`), and `sffl collect` stops with a traceback.
+  if they differ.
+- **`week1:` and `trade_deadline:` are bare dates, and `last_week:` is a bare number.** One in
+  quotes, or a date with a time, counts as missing (`LeagueProfile.mistyped`). The jobs go on:
+  the digest and `collect` work, `week` prints the lineup without moves (`the season's week-1
+  date is missing or can't be read`), `lineup` and `season-page` refuse, and the jobs can't
+  rest or sweep. Jeff gets one note, `The league file has a typing mistake`, and each run logs
+  `WARN: <file>: week1 can't be read`. The 09:00 job exits 1 until `week1:` and `last_week:`
+  can be read.
 - Change `--curves` (its `--curves calibration/` line) if step 6 changed the curves.
 - Refresh the CBS login if it has expired: `./.venv/bin/python ops/cbs_login.py`.
 - Rehearse with `ops/run_alert.sh tuesday --dry-run`. If CBS changed its pages, the
@@ -499,12 +505,28 @@ relies on these alone.
     `COLLECT FAILED archive` line says why. With a full disk or a folder it can't write to, CBS's
     new pages were not kept: mend that, and the next morning takes them (after the last morning,
     `collect --backfill-weeks`, below).
-  - **`The Mac mini's own copy of week 3 is damaged; John puts it back from a backup`** means
-    that a copy in the archive no longer matches its checksums (`COLLECT FAILED archive <unit>:
-    checksum mismatch in <folder>`, or no usable `MANIFEST.sha256`). No morning mends that, so
-    the note doesn't say that one will: move that folder out of the archive and copy the same
-    one back from the Pi or the private repo. The next morning finds it whole. The last morning
-    checks the mini's copies too before it says that nothing is missing.
+  - **`The Mac mini's own copy of week 3 is damaged`** means that a copy in the archive no longer
+    matches its checksums (`COLLECT FAILED archive <unit>: checksum mismatch in <folder>`, or no
+    usable `MANIFEST.sha256`). No morning mends that, so the note doesn't say that one will. The
+    last morning checks the mini's copies too before it says that nothing is missing. The job
+    has looked for a backup that matches its own checksums, and the note and the end of the log
+    line (`good backup: ...`) say what to do:
+    - **`John puts it back from the private repo`** (or `from the Pi`, which is asked only when
+      the private repo has none): move the damaged folder out of the archive and copy the same
+      one back from there. The next morning finds it whole.
+    - **`neither the Pi nor the private repo has a good one`** (`none`): take the week again
+      while CBS still shows it, with the by-hand command below and that one week
+      (`collect --backfill-weeks 3`), on a later day than the damaged copy, or after moving that
+      folder out of the archive: one day's unit is never overwritten. The next morning goes by
+      the new copy and makes its backups. For a damaged `-results` unit it is
+      `collect --results-week 3`.
+    - **After a rollover CBS can't give the week again** (`John saves what can still be read`):
+      only the files that the log line names are damaged. Keep the others, and look at the
+      week's other units in the archive, on the Pi and in the private repo.
+    - **`whether there is a good backup couldn't be checked`** (`not known`): the private repo has
+      no good copy and the Pi didn't answer, or the repo's couldn't be read. Look at both by
+      hand once the Pi is back (`sha256sum -c MANIFEST.sha256` in the unit's folder), then do
+      one of the above.
   - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.

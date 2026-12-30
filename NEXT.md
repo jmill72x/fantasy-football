@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2243` passed
+- full_suite: `2298` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af); a damaged copy's own words on `john/week-by-hand-1230` (board adb02542), wanted live by Tue 2027-01-12
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af, 8c7d83b); which backup has a damaged week on `john/week1-quotes-1230` (board c2e043e5), wanted live by Tue 2027-01-12
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -94,9 +94,11 @@ No plist changed, so nothing needs an install.
 - **A failure on the mini itself is not called a backup's** (board 1b263a12, 2026-12-30,
   `CopyTrouble` in `cli.py`). A page that couldn't be filed in the archive reads "The Mac mini
   couldn't file or check every page", on any morning. A copy there that fails its checksum is
-  named instead (board adb02542, 2026-12-30): "The Mac mini's own copy of week 3 is damaged;
-  John puts it back from a backup." It isn't among the copies that "stay", and as no morning
-  mends it, the note says "It tries the rest again" only when there is a rest, and else nothing
+  named instead (board adb02542, 2026-12-30), and so is where a good copy is (board c2e043e5,
+  `find_backups` in `collect.py`): "The Mac mini's own copy of week 3 is damaged; John puts it
+  back from the private repo", or from the Pi. When neither has one he takes the week from CBS
+  again while it is there, and when that can't be told the note says so. The damaged copy isn't
+  among those that "stay", and as no morning mends it, the note says "It tries the rest again" only when there is a rest, and else nothing
   about trying again. `Step.damaged` in `collect.py` carries the week; the weekly note leaves out
   its line about a rerun then.
   On the last morning `_copy_kept` also checks the mini's copies that a recorded sweep made, so a
@@ -217,13 +219,19 @@ Off `a858568`, one staged step per board item.
 - **Checked** by replaying every archived digest: lineup advice is the same on all of them.
   One pickup changed, on Friday 11-20: a defense that had played on Thursday.
 - **Without a usable clock or week-1 date `sffl week` prints the lineup, says why it suggests no
-  move, and exits 0** (board adb02542, 2026-12-30, on `john/week-by-hand-1230`). In e3ab7af it
-  stops with a traceback in the pickups. The digest says it in the same words. The other
-  commands, tried with `week1` in quotes: `lineup` refuses, `rest` warns and lets the job work,
-  `sweep` exits 1, and `alert` sends its digest. **Still open: `sffl collect` stops with a
-  traceback before it files anything** (`day >= lg.week1` in `_cmd_collect`), so fix that before
-  the 2027 profile is typed. With no usable clock `sffl lineup` stops with a traceback before it
-  changes anything (`_live_locks`). The 31 archived digests replay word for word as on e3ab7af.
+  move, and exits 0** (board adb02542, 2026-12-30, in main as 8c7d83b). The digest says it in
+  the same words. `sffl lineup` refuses without either (the clock: board c2e043e5).
+- **A date typed wrong in the league file stops nothing** (board c2e043e5, 2026-12-30, on
+  `john/week1-quotes-1230`). `LeagueProfile` is the one place: `week1`, `trade_deadline` or
+  `last_week` in quotes, or a date with a time, counts as missing, which every reader handles,
+  and `mistyped` names it. In 8c7d83b a quoted `week1` stopped `sffl collect` before it filed
+  anything, and a quoted `trade_deadline` stopped the Tuesday digest. Not repaired on purpose:
+  a wrong rest would silence real alerts, so only a plain date counts. `collect` and the 09:00
+  job tell Jeff once between them (`"mistyped"` in the sweeps' record) and log it every run;
+  `collect` then takes 9 September as the start of the weekly check. The 31 archived digests
+  replay word for word as on 8c7d83b. **Not covered:** a league file that can't be loaded at
+  all (broken YAML, a missing key) still stops the digest and `collect`. Once `DEFAULT_LEAGUE`
+  names such a file every test fails, so it can't land unseen.
 - **Ultron's three lows** (board a234c57c, 2026-12-30, in main as e3ab7af).
   `sffl week` says when the projection pages may be older than the last claims run
   (`gameday.clear_date_passed`), and "none can be had" only when every pickup could be checked.

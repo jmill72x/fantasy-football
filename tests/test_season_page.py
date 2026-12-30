@@ -499,6 +499,24 @@ def test_the_command_writes_the_page(made, capsys):
     assert "- Results of weeks 4 to 17." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("old,new", [
+    ("week1: 2026-09-09", 'week1: "2026-09-09"'),
+    ("week1: 2026-09-09", "week1: 2026-09-09 13:00:00"),
+    ("last_week: 17", 'last_week: "17"')])
+def test_the_command_refuses_a_mistyped_date(made, capsys, old, new):
+    with open("leagues/sffl/2026.yaml") as fh:
+        text = fh.read()
+    assert text.count(old) == 1
+    league = made.root / "league.yaml"
+    league.write_text(text.replace(old, new))
+    out = made.root / "reports"
+    assert cli.main(_args(made, out) + ["--league", str(league)]) == 1
+    printed, err = capsys.readouterr()
+    assert printed == "" and not out.exists()
+    assert err == ("error: %s needs week1 (a date, without quotes or a time) "
+                   "and last_week (a number)\n" % league)
+
+
 def test_the_command_refuses_a_folder_in_this_public_repo(made, capsys):
     assert cli.main(_args(made, "docs")) == 1
     assert "refusing --out docs" in capsys.readouterr().err

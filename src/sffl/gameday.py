@@ -167,10 +167,9 @@ def read_locks(games, shown, week, season, week1, now):
     one the digest is for. The page prints weekdays only, so the dates come from
     `week1`, the season's week-1 date, and never from when the page was saved.
     """
-    if week1 is None:
-        return Locks({}, now, None, "the season's week-1 date is missing")
-    if not isinstance(week1, datetime.date):    # in quotes, say
-        return Locks({}, now, None, "the season's week-1 date can't be used")
+    if week1 is None:                   # or mistyped (`LeagueProfile`)
+        return Locks({}, now, None,
+                     "the season's week-1 date is missing or can't be read")
     if week1.year != season:
         return Locks({}, now, None, "the week-1 date is from another season")
 

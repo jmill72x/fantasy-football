@@ -1,5 +1,6 @@
 """Load the league profile. Every scoring band and roster rule lives in YAML."""
 
+import datetime
 from typing import Dict, List, Tuple
 
 import yaml
@@ -12,9 +13,12 @@ class LeagueProfile(object):
         self.raw = raw
         self.name = raw["name"]
         self.season = int(raw["season"])
-        self.week1 = raw.get("week1")   # the Wednesday of NFL week 1, or None
-        self.trade_deadline = raw.get("trade_deadline")   # a date, or None
-        self.last_week = raw.get("last_week")   # the final's week, or None
+        self.mistyped = []  # type: List[str]
+        # The Wednesday of NFL week 1, the last day of trades, and the week of
+        # the league's final. Each may be None.
+        self.week1 = self._plain("week1", datetime.date)
+        self.trade_deadline = self._plain("trade_deadline", datetime.date)
+        self.last_week = self._plain("last_week", int)
         self.teams = int(raw["teams"])
         self.budget = int(raw["budget"])
         self.roster_size = int(raw["roster_size"])
@@ -77,6 +81,17 @@ class LeagueProfile(object):
                     "price would silently overspend or underspend the "
                     "league budget" % (pool_name, price))
             self.flat_priced_pools[name] = price
+
+    def _plain(self, key, kind):
+        """The profile's `key`, or None when it isn't exactly a `kind`: a date in
+        quotes or with a time breaks whatever compares it. It then counts as
+        missing, which every reader can handle, and `mistyped` names it for
+        `sffl collect` to say."""
+        value = self.raw.get(key)
+        if value is None or type(value) is kind:
+            return value
+        self.mistyped.append(key)
+        return None
 
     def total_capital(self):
         return self.teams * self.budget

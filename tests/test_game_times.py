@@ -394,7 +394,7 @@ def _broken(*_a, **_k):
 
 
 CLOCK = "the clock can't be used: ZoneInfoNotFoundError"
-BAD_DATE = "the season's week-1 date can't be used"
+BAD_DATE = "the season's week-1 date is missing or can't be read"
 
 
 def _profile(tmp_path, week1):
@@ -410,7 +410,7 @@ def _profile(tmp_path, week1):
 @pytest.mark.parametrize("line,why", [
     ('week1: "2026-09-09"', BAD_DATE), ("week1: 20260909", BAD_DATE),
     ("week1: soon", BAD_DATE), ("week1: [2026, 9, 9]", BAD_DATE),
-    ("", "the season's week-1 date is missing"),
+    ("week1: 2026-09-09 13:00:00", BAD_DATE), ("", BAD_DATE),
     ("week1: 2025-09-03", "the week-1 date is from another season"),
     ("week1: 0001-01-01", "the week-1 date is from another season")])
 def test_week_without_a_usable_week_one_date_still_gives_a_lineup(
@@ -555,6 +555,28 @@ def test_lineup_refuses_when_no_kickoff_can_be_read(lineup):
                                      in wk.STARTERS + wk.BENCH))
     assert code == 1 and "PLAN" not in out
     assert "REFUSING: no kickoff time could be read on the team page" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--confirm",)])
+def test_lineup_without_a_usable_clock_refuses(lineup, saved, monkeypatch,
+                                               capsys, flags):
+    lineup(FRIDAY)
+    argv = saved(FRIDAY)
+    monkeypatch.setattr("sffl.cli._eastern_now", _broken)
+    # At a terminal too: `lineup` makes any change to CBS an error here.
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    assert cli.main(["lineup"] + argv + list(flags)) == 1
+    out = capsys.readouterr().out
+    assert out == ("REFUSING: %s, so this can't tell which games have started. "
+                   "Nothing was changed.\n" % CLOCK)
+
+
+@pytest.mark.parametrize("now", [TUESDAY, FRIDAY])
+def test_lineup_without_a_usable_week_one_date_refuses(lineup, tmp_path, now):
+    code, out = lineup(now, "--league", _profile(
+        tmp_path, 'week1: "2026-09-09"'), "--confirm")
+    assert code == 1 and "PLAN" not in out
+    assert "REFUSING: %s, so this can't tell" % BAD_DATE in out
 
 
 def test_lineup_confirm_still_needs_a_person(lineup, monkeypatch):

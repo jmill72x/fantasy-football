@@ -665,6 +665,15 @@ signed-out CBS session, the `.err` line says so). The log shows `COLLECT FAILED 
 went out only when the alert before it exited 0: `--alert-rc`), and the job exits
 non-zero. A push that failed goes out with the next run's push.
 
+**A note `The league file has a typing mistake`** is no failure: every page was filed. A date
+in the league file is in quotes or has a time, or `last_week` isn't a bare number, so it counts
+as missing. It comes once; the `.err` log names it on every run (`WARN: ... can't be read`).
+Type it bare (preseason runbook, step 13).
+
+**`COLLECT FAILED archive <unit>: checksum mismatch in <folder>`** means that the mini's own
+copy is damaged. The line ends in where a good backup is; what to do is in the preseason
+runbook, "End of season" (`The Mac mini's own copy of week 3 is damaged`).
+
 **`COLLECT FAILED check wk<NN>/<unit> <page>: kept, but it may not be this week's`** means
 a results page doesn't fit the week's earlier copies or the other weeks. The copy is on
 file and the game logs skip it. **`COLLECT FAILED check results: no good copy on file for

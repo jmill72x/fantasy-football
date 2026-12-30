@@ -1,4 +1,5 @@
 import copy
+import datetime
 
 import pytest
 import yaml
@@ -110,7 +111,6 @@ def test_a_lineup_that_disagrees_with_the_flex_count_is_rejected():
 
 
 def test_the_trade_deadline_closes_trades_the_day_after():
-    import datetime
     raw = _raw()
     lg = LeagueProfile(raw)
     assert lg.trade_deadline == datetime.date(2026, 12, 10)
@@ -121,6 +121,28 @@ def test_the_trade_deadline_closes_trades_the_day_after():
     assert LeagueProfile(raw).trades_open(datetime.date(2027, 10, 1))
     del raw["trade_deadline"]
     assert LeagueProfile(raw).trades_open(datetime.date(2027, 12, 31))
+
+
+@pytest.mark.parametrize("key,odd", [
+    (key, odd) for key in ("week1", "trade_deadline")
+    for odd in ("2026-09-09", "soon", 20260909, [2026, 9, 9], True,
+                datetime.datetime(2026, 9, 9, 13))]
+    + [("last_week", odd) for odd in ("17", "soon", 17.0, True, [17])])
+def test_a_mistyped_date_or_week_counts_as_missing_and_is_named(key, odd):
+    raw = _raw()
+    raw[key] = odd
+    lg = LeagueProfile(raw)
+    assert lg.mistyped == [key] and getattr(lg, key) is None
+    assert lg.trades_open(datetime.date(2026, 10, 20))
+    del raw[key]
+    lg = LeagueProfile(raw)                 # missing is no mistake
+    assert lg.mistyped == [] and getattr(lg, key) is None
+
+
+def test_nothing_in_the_real_league_file_is_mistyped():
+    lg = LeagueProfile(_raw())
+    assert lg.mistyped == []
+    assert (lg.week1, lg.last_week) == (datetime.date(2026, 9, 9), 17)
 
 
 def test_a_lineup_slot_naming_an_unknown_position_is_rejected():

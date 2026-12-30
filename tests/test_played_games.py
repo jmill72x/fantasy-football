@@ -167,8 +167,8 @@ def test_a_run_without_the_week1_date_takes_it_from_the_league_file(
         return lg
     monkeypatch.setattr("sffl.league.load_league", without)
     _code, out = alert_env.run(capsys)
-    assert ("started (the season's week-1 date is missing), so no moves"
-            in out)
+    assert ("started (the season's week-1 date is missing or can't be read), "
+            "so no moves" in out)
     assert SWAP not in out
 
 

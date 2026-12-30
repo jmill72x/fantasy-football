@@ -411,9 +411,11 @@ def january(home, tmp_path):  # noqa: F811
     for week in range(1, 19):
         serve(week)
         put(weeks / ("wk%02d" % week) / "2027-01-12-results", _results(week))
+    # `pi-copy`: what it says about a unit whose copy on the mini is damaged.
     _exe(home.bin / "ssh", '#!/bin/bash\n[ ! -e "$HOME/pi-down" ] || exit 255\n'
          'case "$*" in *"ls -d /srv"*) echo /srv/disk/Documents ;; '
-         '*"test -e"*) echo NEW ;; esac\n')
+         '*"test -e"*) echo NEW ;; '
+         '*"echo GOOD"*) cat "$HOME/pi-copy" 2>/dev/null || echo GOOD ;; esac\n')
     _exe(home.bin / "scp", "#!/bin/bash\nexit 0\n")
 
     def git(*args):
@@ -479,7 +481,12 @@ LAST_NUMBERS = "The season's last numbers"
 COPY_FAILED = "A copy of the season's numbers failed"
 MINI = " The Mac mini couldn't file or check every page."
 DAMAGED = (" The Mac mini's own copy of week %d is damaged; John puts it back "
-           "from a backup.")
+           "from the private repo.")
+UNKNOWN = (" The Mac mini's own copy of week %d is damaged; whether there is a "
+           "good backup couldn't be checked, so John looks for one.")
+GONE = (" The Mac mini's own copy of week %d is damaged, and neither the Pi nor "
+        "the private repo has a good one. John takes it from CBS again while "
+        "CBS still has it.")
 BLANK = "CBS shows nobody as having played in weeks 17 and 18."
 ROLLED = ("CBS has rolled over to the next season. The earlier copies of weeks "
           "17 and 18 stay, so nothing is missing.")
@@ -1168,7 +1175,7 @@ def test_two_damaged_copies_and_a_week_that_is_missing(january):
         "collect-failed", "Season numbers missing", "info",
         "Weeks 1 to 18 are not all in: 17 of 18 results. CBS didn't give every "
         "page. The Mac mini's own copies of weeks 3 and 5 are damaged; John "
-        "puts them back from a backup." + REST)
+        "puts them back from the private repo." + REST)
     # One of them put back is news.
     _put_back(january, 5)
     january("2027-01-15", RIG_FAIL="K/7:p/standard/stats")
@@ -1192,7 +1199,136 @@ def test_a_rollover_over_damaged_copies_never_says_they_stay(january, weeks):
             DAMAGED % 17 + " The earlier copies of week 18 stay."
             if len(weeks) == 1 else
             " The Mac mini's own copies of weeks 17 and 18 are damaged; John "
-            "puts them back from a backup."))
+            "puts them back from the private repo."))
+
+
+def _spoil(january, week, how, day="2027-01-13"):
+    """What became of the private repo's own copy."""
+    unit = (january.home.home / "Projects/fantasy-football-data/2026/cbs"
+            / "weekly" / ("wk%02d" % week) / (day + "-backfill"))
+    if how == "gone":
+        shutil.rmtree(str(unit))
+    elif how == "changed":
+        (unit / "K.txt").write_text("damaged")
+    else:                                   # a copy that was cut off
+        (unit / "MANIFEST.sha256").write_bytes(
+            {"no list": b"\xff", "empty list": b""}[how])
+
+
+@pytest.mark.parametrize("repo,pi,words", [
+    ("gone", "GOOD", (DAMAGED % 3).replace("the private repo", "the Pi")),
+    ("gone", "NONE", GONE % 3), ("changed", "BAD", GONE % 3),
+    ("no list", "NONE", GONE % 3), ("empty list", "NONE", GONE % 3),
+    # Nobody can tell: the Pi says nothing that can be used, or is down.
+    ("gone", "", UNKNOWN % 3), ("gone", None, UNKNOWN % 3)])
+def test_the_note_names_the_backup_that_has_a_damaged_week(january, repo, pi,
+                                                           words):
+    down = january.home.home / "pi-down"
+    down.write_text("")                     # so that the sweep stays open
+    january("2027-01-13")
+    _alerts(january.home)
+    if pi is not None:
+        down.unlink()
+        (january.home.home / "pi-copy").write_text(pi)
+    _damage(january, 3)
+    _spoil(january, 3, repo)
+    r, _urls = january("2027-01-14")
+    assert r.returncode == 1
+    assert _said(january.home)[1:] == (
+        COPY_FAILED, "info", "Weeks 1 to 18 are in, but t" + words[2:]
+        + ("" if pi is not None else
+           " Not every backup copy could be made or checked." + REST))
+    where = ("the Pi" if pi == "GOOD" else
+             "none" if words == GONE % 3 else "not known")
+    assert "COLLECT FAILED archive 2027-01-13-backfill: checksum mismatch in" \
+        in r.stdout and "; good backup: %s\n" % where in r.stdout
+
+
+def test_a_week_taken_again_ends_a_damage_no_backup_can_mend(january, collect):
+    down = january.home.home / "pi-down"
+    down.write_text("")
+    january("2027-01-13")
+    down.unlink()
+    (january.home.home / "pi-copy").write_text("NONE")
+    _damage(january, 3)
+    _spoil(january, 3, "gone")
+    january("2027-01-14")
+    _alerts(january.home)
+    # What the runbook says to do, on a later day than the damaged copy.
+    rc, _out = collect("--backfill-weeks", "3", "--date", "2027-01-14")
+    assert rc == 0 and _units(january, 3) == ["2027-01-13-backfill",
+                                              "2027-01-14-backfill"]
+    r, urls = january("2027-01-15")
+    assert (r.returncode, urls) == (0, [])
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_two_damaged_weeks_one_with_a_backup_and_one_without(january):
+    lost = dict(RIG_FAIL="K/7:p/standard/stats")
+    january("2027-01-13", **lost)
+    _alerts(january.home)
+    (january.home.home / "pi-copy").write_text("NONE")
+    for week in (3, 5):
+        _damage(january, week)
+    _spoil(january, 3, "gone")
+    january("2027-01-14", **lost)
+    assert _said(january.home)[-1] == (
+        "Weeks 1 to 18 are not all in: 17 of 18 results. CBS didn't give every "
+        "page." + GONE % 3 + DAMAGED % 5 + REST)
+    # That the other backup is gone too is other news, and then it is not.
+    _spoil(january, 5, "gone")
+    january("2027-01-15", **lost)
+    assert (" The Mac mini's own copies of weeks 3 and 5 are damaged, and "
+            "neither the Pi nor the private repo has good ones. John takes "
+            "them from CBS again while CBS still has them." + REST) \
+        in _said(january.home)[-1]
+    january("2027-01-16", **lost)
+    assert _alerts(january.home) == []
+
+
+def test_after_a_rollover_no_week_is_promised_from_cbs(january):
+    assert january("2027-01-13")[0].returncode == 0
+    _blank_out(january)
+    january("2027-01-20")
+    _alerts(january.home)
+    (january.home.home / "pi-copy").write_text("NONE")
+    _damage(january, 17)
+    _spoil(january, 17, "gone")
+    january("2027-01-21")
+    assert _said(january.home)[-1] == (
+        "CBS has rolled over to the next season. The Mac mini's own copy of "
+        "week 17 is damaged, and neither the Pi nor the private repo has a "
+        "good one. John saves what can still be read. The earlier copies of "
+        "week 18 stay.")
+
+
+@pytest.mark.parametrize("found", ["GOOD", "BAD", "NONE"])
+def test_what_the_pi_is_asked_about_a_copy(tmp_path, found):
+    # The real shell line, with a folder in the place of the Pi's.
+    from sffl import collect as col
+    unit = tmp_path / "2026" / "cbs-weekly" / "wk04" / "u"
+    if found != "NONE":
+        unit.mkdir(parents=True)
+        (unit / "K.txt").write_text("page")
+        col.write_manifest(str(unit))
+    if found == "BAD":
+        (unit / "K.txt").write_text("damaged")
+
+    def ssh(argv, **kw):
+        assert argv[0] == "ssh"
+        if "ls -d /srv" in argv[-1]:
+            return subprocess.CompletedProcess(argv, 0, "/srv/x/Documents\n",
+                                               "")
+        line = argv[-1].replace("/srv/x/Documents/fantasy-football-data",
+                                str(tmp_path))
+        return subprocess.run(["/bin/sh", "-c", line], **kw)
+
+    step = col.Step("archive", "u", col.FAILED, "why", 4)
+    col.find_backups([step], 2026, str(tmp_path / "none"), "pi", ssh)
+    assert step.backup == {"GOOD": "the Pi"}.get(found, "")
+    # Told not to ask one of the two, nobody can say that neither has it.
+    col.find_backups([step], 2026, None, None, ssh)
+    assert step.backup is None
 
 
 @pytest.mark.parametrize("how", ["gone", "garbled"])
@@ -1219,12 +1355,14 @@ def test_the_weekly_note_does_not_offer_a_rerun_for_a_damaged_copy(monkeypatch):
     monkeypatch.setattr("sffl.notify.deliver",
                         lambda _kind, _title, words, **_kw: said.append(words))
     for damaged in (None, 4):
-        cli._notify_collect_failure(
-            [col.Step("archive", "2026-10-06-results", col.FAILED, "why",
-                      damaged)], Namespace(alert_rc=0))
+        step = col.Step("archive", "2026-10-06-results", col.FAILED, "why",
+                        damaged)
+        step.backup = "the Pi"
+        cli._notify_collect_failure([step], Namespace(alert_rc=0))
     assert "Rerunning the same collect" in said[0]
-    assert said[1].endswith("- archive 2026-10-06-results: why\nNothing was "
-                            "overwritten.")
+    assert said[1].endswith(
+        "- archive 2026-10-06-results: why\nNothing was overwritten."
+        + (DAMAGED % 4).replace("the private repo", "the Pi"))
 
 
 @pytest.mark.parametrize("copy_is", ["good", "damaged"])
@@ -1636,6 +1774,93 @@ def test_a_backfill_by_hand_makes_the_same_check(january, collect):
             "week was not filed: another week's page: ") in out
     assert [_units(january, w) for w in (6, 7, 8)] == [
         ["2027-01-16-backfill"], [], ["2027-01-16-backfill"]]
+
+
+# --- a date typed wrong in the league file (board c2e043e5) ------------------
+
+def _typing(what):
+    return ("collect-failed", "The league file has a typing mistake", "info",
+            "In the 2026 league file %s can't be read, so for now the jobs "
+            "work without it. CBS's weekly pages are still collected. John "
+            "corrects it; there is nothing for you to do." % what)
+
+
+def _mistype(january, old, new):
+    path = january.home.root / "leagues" / "sffl" / "2026.yaml"
+    text = path.read_text()
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new))
+    return str(path)
+
+
+def test_jeff_hears_of_a_mistyped_date_once_from_all_the_jobs(
+        january, collect, monkeypatch):
+    path = _mistype(january, "week1: 2026-09-09", 'week1: "2026-09-09"')
+    r, urls = january("2026-12-30")             # a morning with nothing due
+    assert r.returncode == 1 and urls == []
+    assert "ERROR: sweep" not in r.stderr and "Traceback" not in r.stderr
+    assert "week1 can't be read and counts as missing" in r.stderr
+    assert _said(january.home) == _typing("the week-1 date")
+    # Not the next morning, not in January, and not from `collect`.
+    for day in ("2026-12-31", "2027-01-13"):
+        r, _urls = january(day)
+        assert r.returncode == 1 and _alerts(january.home) == [], day
+        assert "week1 can't be read" in r.stderr
+    said = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda *a, **_k: said.append(a) or [])
+    monkeypatch.setattr(offseason, "STATE", str(
+        january.home.root / "data/cache/season-sweeps.json"))
+    assert collect("--results-week", "18", "--date", "2027-01-15",
+                   "--league", path, "--notify")[0] == 0
+    assert said == []
+    # Another mistake is news. Once all is right the sweeps run as always.
+    _mistype(january, 'week1: "2026-09-09"', "week1: soon")
+    january("2027-01-14")
+    assert _said(january.home) == _typing("the week-1 date")
+    _mistype(january, "week1: soon", "week1: 2026-09-09")
+    r, urls = january("2027-01-15")
+    assert r.returncode == 0 and len(urls) == 18 * 8
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_a_mistyped_trade_deadline_stops_no_sweep(january):
+    _mistype(january, "trade_deadline: 2026-12-10",
+             'trade_deadline: "2026-12-10"')
+    assert january("2027-01-13")[0].returncode == 0
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_a_note_about_a_mistyped_date_that_did_not_go_out_is_sent_again(
+        january, collect, monkeypatch, tmp_path):
+    path = _mistype(january, "last_week: 17", 'last_week: "17"')
+    monkeypatch.setattr(offseason, "STATE", str(tmp_path / "c" / "s.json"))
+    said, answers = [], [["ntfy: down"], [], []]
+    monkeypatch.setattr("sffl.notify.deliver", lambda *a, **k: (
+        said.append((a[0], a[1], k["severity"], a[2])) or answers.pop(0)))
+    for day, notes in (("15", 1), ("19", 2), ("22", 2)):
+        assert collect("--results-week", "18", "--date", "2027-01-" + day,
+                       "--league", path, "--notify")[0] == 0
+        assert len(said) == notes, day
+    assert said[-1] == _typing("the last week")
+
+
+@pytest.mark.parametrize("typed", [
+    "week1: 2026-09-09", 'week1: "2026-09-09"', "week1: 2026-09-09 13:00:00",
+    "week1: soon", "week1: 20260909", ""])
+def test_the_weekly_check_starts_with_week_one_however_it_is_typed(
+        january, collect, typed):
+    # The Tuesday before week 1 nobody has played, and that is no failure. A
+    # week later it is one, and the page is on file all the same.
+    path = _mistype(january, "week1: 2026-09-09", typed or "# no date:")
+    january.serve(1, points="none")
+    shutil.rmtree(str(january.weeks / "wk01"))
+    for day, rc in (("2026-09-08", 0), ("2026-09-15", 1)):
+        code, out = collect("--results-week", "1", "--date", day,
+                            "--league", path)
+        assert code == rc, out
+        assert ("no good copy on file for week 1" in out) == bool(rc)
+        assert _units(january, 1)[-1] == day + "-results"
 
 
 def test_from_march_on_nothing_is_swept():
