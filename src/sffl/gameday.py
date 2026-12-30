@@ -109,7 +109,8 @@ class Locks(namedtuple("Locks", "times now start problem")):
     `times` is {team: its kickoff as a datetime, or BYE}; a team that is not
     in it is unknown. `start` is the week's Wednesday, or None when the week
     has no date; before it nobody can be locked. `problem` is why no kickoff at
-    all could be told, or None.
+    all could be told, or None. `now` is None when the clock can't be used, and
+    then there is always a `problem`.
     """
 
     __slots__ = ()
@@ -168,6 +169,8 @@ def read_locks(games, shown, week, season, week1, now):
     """
     if week1 is None:
         return Locks({}, now, None, "the season's week-1 date is missing")
+    if not isinstance(week1, datetime.date):    # in quotes, say
+        return Locks({}, now, None, "the season's week-1 date can't be used")
     if week1.year != season:
         return Locks({}, now, None, "the week-1 date is from another season")
 

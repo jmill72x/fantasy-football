@@ -54,13 +54,18 @@ FAILED = "failed"
 
 
 class Step(object):
-    """One destination's outcome for one unit (or the repo's commit/push)."""
+    """One destination's outcome for one unit (or the repo's commit/push).
 
-    def __init__(self, where, unit, status, detail=""):
+    `damaged`: the week of a unit that is in the archive and doesn't match its
+    own checksums, else None. No rerun replaces it.
+    """
+
+    def __init__(self, where, unit, status, detail="", damaged=None):
         self.where = where
         self.unit = unit
         self.status = status
         self.detail = detail
+        self.damaged = damaged
 
     def line(self):
         return "COLLECT %s %s %s%s" % (
@@ -161,9 +166,12 @@ def to_archive(files, note, archive_root, season, week, unit):
     where = "archive"
     try:
         if os.path.exists(final):
-            why = verify_manifest(final)
+            try:
+                why = verify_manifest(final)
+            except ValueError:
+                why = "%s in %s is damaged" % (MANIFEST, final)
             if why:
-                return Step(where, unit, FAILED, why), None
+                return Step(where, unit, FAILED, why, int(week)), None
             return Step(where, unit, EXISTS, final), final
         old = os.umask(0o077)
         try:

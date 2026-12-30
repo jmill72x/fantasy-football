@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2221` passed
+- full_suite: `2243` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9); three leftovers on `john/season-end-leftovers-1230` (board 1b263a12), wanted live by Tue 2027-01-12
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af); a damaged copy's own words on `john/week-by-hand-1230` (board adb02542), wanted live by Tue 2027-01-12
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -92,13 +92,18 @@ No plist changed, so nothing needs an install.
   the season's numbers failed". The reason names only weeks CBS gave a page of, or a wrong one;
   what counts as the same note goes by the kind of reason, so a lost page is still no news.
 - **A failure on the mini itself is not called a backup's** (board 1b263a12, 2026-12-30,
-  `CopyTrouble` in `cli.py`). A page that couldn't be filed in the archive, or a copy there that
-  fails its checksum, reads "The Mac mini couldn't file or check every page", on any morning.
-  On the last one `_copy_kept` also checks the mini's copies that a recorded sweep made, so a
+  `CopyTrouble` in `cli.py`). A page that couldn't be filed in the archive reads "The Mac mini
+  couldn't file or check every page", on any morning. A copy there that fails its checksum is
+  named instead (board adb02542, 2026-12-30): "The Mac mini's own copy of week 3 is damaged;
+  John puts it back from a backup." It isn't among the copies that "stay", and as no morning
+  mends it, the note says "It tries the rest again" only when there is a rest, and else nothing
+  about trying again. `Step.damaged` in `collect.py` carries the week; the weekly note leaves out
+  its line about a rerun then.
+  On the last morning `_copy_kept` also checks the mini's copies that a recorded sweep made, so a
   rollover confirmed on 01-31 can't say "nothing is missing" over a damaged one. When a sweep
   broke that day with everything in and copied, the note says that nothing is left to do.
-  The runbook's by-hand command names the league, and says what no output means and what to do
-  about a half-made folder on the Pi.
+  The runbook's by-hand command names the league, and says what no output means, when it sends
+  Jeff nothing, and what to do about a half-made folder on the Pi or in the private repo.
 - **The six rare cases** (Ultron's five lows of 12-28 and the 01-12 check, 2026-12-29): the
   weekly copies are checked too, but always kept, and the game logs and the season page skip a
   doubtful one; any weekly copy is enough; two weeks with the same opponents are both refused;
@@ -211,7 +216,15 @@ Off `a858568`, one staged step per board item.
   `ops/run_alert.sh`: change both for 2027.
 - **Checked** by replaying every archived digest: lineup advice is the same on all of them.
   One pickup changed, on Friday 11-20: a defense that had played on Thursday.
-- **Ultron's three lows** (board a234c57c, 2026-12-30, on `john/season-end-leftovers-1230`).
+- **Without a usable clock or week-1 date `sffl week` prints the lineup, says why it suggests no
+  move, and exits 0** (board adb02542, 2026-12-30, on `john/week-by-hand-1230`). In e3ab7af it
+  stops with a traceback in the pickups. The digest says it in the same words. The other
+  commands, tried with `week1` in quotes: `lineup` refuses, `rest` warns and lets the job work,
+  `sweep` exits 1, and `alert` sends its digest. **Still open: `sffl collect` stops with a
+  traceback before it files anything** (`day >= lg.week1` in `_cmd_collect`), so fix that before
+  the 2027 profile is typed. With no usable clock `sffl lineup` stops with a traceback before it
+  changes anything (`_live_locks`). The 31 archived digests replay word for word as on e3ab7af.
+- **Ultron's three lows** (board a234c57c, 2026-12-30, in main as e3ab7af).
   `sffl week` says when the projection pages may be older than the last claims run
   (`gameday.clear_date_passed`), and "none can be had" only when every pickup could be checked.
   It says that the starters come from the saved team page too, without `--current`. When no

@@ -389,6 +389,59 @@ def test_week_without_kickoffs_suggests_no_move(week, kw, why):
     assert "best lineup if no game has started: " in out
 
 
+def _broken(*_a, **_k):
+    raise zoneinfo.ZoneInfoNotFoundError("a made-up time zone")
+
+
+CLOCK = "the clock can't be used: ZoneInfoNotFoundError"
+BAD_DATE = "the season's week-1 date can't be used"
+
+
+def _profile(tmp_path, week1):
+    """The league profile with its week-1 line written as `week1`."""
+    with open("leagues/sffl/2026.yaml") as fh:
+        text, n = re.subn(r"(?m)^week1:.*$", week1, fh.read())
+    assert n == 1
+    (tmp_path / "league.yaml").write_text(text)
+    return str(tmp_path / "league.yaml")
+
+
+@pytest.mark.parametrize("now", [TUESDAY, FRIDAY])
+@pytest.mark.parametrize("line,why", [
+    ('week1: "2026-09-09"', BAD_DATE), ("week1: 20260909", BAD_DATE),
+    ("week1: soon", BAD_DATE), ("week1: [2026, 9, 9]", BAD_DATE),
+    ("", "the season's week-1 date is missing"),
+    ("week1: 2025-09-03", "the week-1 date is from another season"),
+    ("week1: 0001-01-01", "the week-1 date is from another season")])
+def test_week_without_a_usable_week_one_date_still_gives_a_lineup(
+        week, tmp_path, now, line, why):
+    # The free agents' tags are still read, and nothing may fall over there.
+    for flags in ((), ("--waivers",), ("--start-sit",)):
+        out = week(now, "--league", _profile(tmp_path, line), *flags)
+        assert "Couldn't tell which games have started (%s), so no moves or " \
+            "pickups are suggested. Check on CBS" % why in out
+        assert "best lineup if no game has started: 66.50 pts" in out
+        assert "WAIVER TARGETS" not in out and "START  " not in out
+
+
+@pytest.mark.parametrize("broken,why", [
+    ("sffl.cli._eastern_now", CLOCK),
+    ("sffl.gameday.read_locks",
+     "reading the kickoffs failed: ZoneInfoNotFoundError")])
+def test_week_without_a_usable_clock_still_gives_a_lineup(
+        week, saved, monkeypatch, capsys, broken, why):
+    week(FRIDAY)
+    argv = saved(FRIDAY)
+    monkeypatch.setattr(broken, _broken)            # `saved` pinned the clock
+    assert cli.main(["week", "--roster", str(saved.tmp / "mine"),
+                     "--team-page", str(saved.tmp / "team.txt")] + argv) == 0
+    out = capsys.readouterr().out
+    assert "Couldn't tell which games have started (%s), so no moves" % why \
+        in out
+    assert "best lineup if no game has started: 66.50 pts" in out
+    assert "WAIVER TARGETS" not in out
+
+
 def test_week_takes_the_starters_from_the_page_without_a_current_file(week):
     out = week(FRIDAY, current=False)
     assert "Eagles, Ben Birch (starting)" in out

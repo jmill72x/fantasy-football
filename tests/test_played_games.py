@@ -188,7 +188,9 @@ def test_a_crash_in_the_lock_code_costs_the_moves(digest, monkeypatch, broken):
     assert code == 0
     out = env.job_calls[-1]["body"]
     assert "LOCKED" in good and "LOCKED" not in out
-    assert "(reading the kickoffs failed: KeyError), so no moves" in out
+    why = ("the clock can't be used" if broken.endswith("_eastern_now")
+           else "reading the kickoffs failed")
+    assert "(%s: KeyError), so no moves" % why in out
     assert "BEST LINEUP IF NO GAME HAS STARTED" in out and SWAP not in out
 
 

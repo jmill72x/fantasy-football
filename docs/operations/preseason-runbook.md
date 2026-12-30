@@ -362,8 +362,10 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   (2026 used Wednesday 2026-09-09). The week number is computed from it; see
   `docs/operations/in-season-alerting.md`, "The week number". Until it's changed, every
   alert from 2027-03-01 opens with `!! STALE SEASON VALUES` and exits non-zero.
-- Set `week1:` in the league profile to the same date. Commands run by hand take it from
-  there, to tell which games have started; `tests/test_game_times.py` fails if they differ.
+- Set `week1:` in the league profile to the same date, bare, without quotes. Commands run by
+  hand take it from there, to tell which games have started; `tests/test_game_times.py` fails
+  if they differ. With a date in quotes `sffl week` still prints the lineup but suggests no
+  move (`the season's week-1 date can't be used`), and `sffl collect` stops with a traceback.
 - Change `--curves` (its `--curves calibration/` line) if step 6 changed the curves.
 - Refresh the CBS login if it has expired: `./.venv/bin/python ops/cbs_login.py`.
 - Rehearse with `ops/run_alert.sh tuesday --dry-run`. If CBS changed its pages, the
@@ -475,20 +477,34 @@ relies on these alone.
     PYTHONPATH=src ./.venv/bin/python -m sffl.cli sweep --check-rc 3 \
       --league leagues/sffl/2026.yaml
     ```
-    - It prints a `COLLECT` line for each copy and sends Jeff its one line again. **No output
-      means that nothing was due, not that the copies are there:** the sweep is on record as
-      done, it is March, or `--league` names another season (without it, `DEFAULT_LEAGUE`,
-      which may be 2027 by then).
-    - **`COLLECT FAILED pi <unit>: sha256sum -c failed on <folder>`** means a half-made folder
-      on the Pi, from a copy that was cut off. No later try replaces it, this command included.
-      Move it aside on the Pi first (`mv <folder> <folder>.half`, the folder as the line gives
-      it), then run the command again.
+    - It prints a `COLLECT` line for each copy. When every week is in and every copy is made,
+      Jeff gets the line that says so. When something is still missing he gets a note only from
+      2027-01-31 on, the last try: before that it prints `Weeks 1 to 18 wait: CBS is signed
+      out.` (it was told so, by `--check-rc 3`), sends nothing and exits 0, so go by the
+      `COLLECT` lines. **No output means that nothing was due, not that the copies are
+      there:** the sweep is on record as done, it is March, or `--league` names another season
+      (without it, `DEFAULT_LEAGUE`, which may be 2027 by then).
+    - **`COLLECT FAILED pi <unit>: sha256sum -c failed on <folder>`** usually means a half-made
+      folder on the Pi, from a copy that was cut off. If the line ends in an ssh error, only the
+      check was cut off: run the command again first. A half-made folder is never replaced by a
+      later try, this command included. Move it aside on the Pi (`mv <folder> <folder>.half`,
+      the folder as the line gives it), then run the command again.
+    - **`COLLECT FAILED repo <unit>: no MANIFEST.sha256 in <folder>`** (or `checksum mismatch in
+      <folder>`) is the same in the private repo. If `git -C ~/Projects/fantasy-football-data
+      status` lists the folder as untracked, it is a copy that was cut off: move it out of the
+      repo (`mv <folder> ~/<unit>.half`), then run the command again. If it is not listed as
+      untracked, a committed copy was changed: undo that instead (in-season runbook, "Weekly
+      data collection").
   - **`The Mac mini couldn't file or check every page` is no backup's failure.** The log's
     `COLLECT FAILED archive` line says why. With a full disk or a folder it can't write to, CBS's
     new pages were not kept: mend that, and the next morning takes them (after the last morning,
-    `collect --backfill-weeks`, below). With `checksum mismatch` the mini's own copy is damaged:
-    move that folder out of the archive and copy the same one back from the Pi or the private
-    repo. The last morning checks the mini's copies too before it says that nothing is missing.
+    `collect --backfill-weeks`, below).
+  - **`The Mac mini's own copy of week 3 is damaged; John puts it back from a backup`** means
+    that a copy in the archive no longer matches its checksums (`COLLECT FAILED archive <unit>:
+    checksum mismatch in <folder>`, or no usable `MANIFEST.sha256`). No morning mends that, so
+    the note doesn't say that one will: move that folder out of the archive and copy the same
+    one back from the Pi or the private repo. The next morning finds it whole. The last morning
+    checks the mini's copies too before it says that nothing is missing.
   - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.

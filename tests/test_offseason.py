@@ -473,10 +473,13 @@ def _said(home):
 
 AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
          "changes.")
+REST = AGAIN.replace("tries again", "tries the rest again")
 LAST = " That was the last try by itself; John takes it by hand."
 LAST_NUMBERS = "The season's last numbers"
 COPY_FAILED = "A copy of the season's numbers failed"
 MINI = " The Mac mini couldn't file or check every page."
+DAMAGED = (" The Mac mini's own copy of week %d is damaged; John puts it back "
+           "from a backup.")
 BLANK = "CBS shows nobody as having played in weeks 17 and 18."
 ROLLED = ("CBS has rolled over to the next season. The earlier copies of weeks "
           "17 and 18 stay, so nothing is missing.")
@@ -1096,6 +1099,15 @@ def _damage(january, week, day="2027-01-13"):
         fh.write("damaged\n")
 
 
+def _put_back(january, week, day="2027-01-13"):
+    path = str(january.weeks / ("wk%02d" % week) / (day + "-backfill")
+               / "COLLECTED.txt")
+    with open(path) as fh:
+        text = fh.read()
+    with open(path, "w") as fh:
+        fh.write(text.replace("damaged\n", ""))
+
+
 def test_pages_the_mini_cannot_file_are_said_as_that(january):
     # The last morning: CBS gives good pages, and the disk takes none of them.
     assert january("2027-01-13")[0].returncode == 0
@@ -1126,12 +1138,93 @@ def test_a_damaged_copy_on_the_mini_is_no_failed_backup(january, pi):
     r, urls = january("2027-01-14")
     assert r.returncode == 1 and urls == []
     assert "COLLECT FAILED archive 2027-01-13-backfill: checksum" in r.stdout
+    # Trying again mends the backups only, so nothing else is said to.
     assert _said(january.home)[1:] == (
-        COPY_FAILED, "info",
-        "Weeks 1 to 18 are in, but the Mac mini couldn't file or check every "
-        "page." + ("" if pi == "up" else
-                   " Not every backup copy could be made or checked.") + AGAIN)
+        COPY_FAILED, "info", "Weeks 1 to 18 are in, but t" + (DAMAGED % 3)[2:]
+        + ("" if pi == "up" else
+           " Not every backup copy could be made or checked." + REST))
     assert _saved(january).get("2027-01-13") is None
+    # The same damage is no other news, and once it is put back all is well.
+    r, _urls = january("2027-01-15")
+    assert r.returncode == 1 and _alerts(january.home) == []
+    down.unlink() if pi == "down" else None
+    _put_back(january, 3)
+    r, urls = january("2027-01-16")
+    assert (r.returncode, urls) == (0, [])
+    assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+def test_two_damaged_copies_and_a_week_that_is_missing(january):
+    down = january.home.home / "pi-down"
+    down.write_text("")
+    january("2027-01-13", RIG_FAIL="K/7:p/standard/stats")
+    down.unlink()
+    _alerts(january.home)
+    for week in (3, 5):
+        _damage(january, week)
+    # The missing week is tried again; the damaged ones are not, and are named.
+    january("2027-01-14", RIG_FAIL="K/7:p/standard/stats")
+    assert _said(january.home) == (
+        "collect-failed", "Season numbers missing", "info",
+        "Weeks 1 to 18 are not all in: 17 of 18 results. CBS didn't give every "
+        "page. The Mac mini's own copies of weeks 3 and 5 are damaged; John "
+        "puts them back from a backup." + REST)
+    # One of them put back is news.
+    _put_back(january, 5)
+    january("2027-01-15", RIG_FAIL="K/7:p/standard/stats")
+    assert (DAMAGED % 3) + REST in _said(january.home)[-1]
+
+
+@pytest.mark.parametrize("weeks", [[17], [17, 18]])
+def test_a_rollover_over_damaged_copies_never_says_they_stay(january, weeks):
+    # Before the last morning, with nothing left that a later one could mend.
+    assert january("2027-01-13")[0].returncode == 0
+    _blank_out(january)
+    january("2027-01-20")
+    _alerts(january.home)
+    for week in weeks:
+        _damage(january, week)
+    r, _urls = january("2027-01-21")
+    assert r.returncode == 1 and "2027-01-20" not in _saved(january)
+    assert _said(january.home) == (
+        "collect-failed", COPY_FAILED, "info",
+        "CBS has rolled over to the next season." + (
+            DAMAGED % 17 + " The earlier copies of week 18 stay."
+            if len(weeks) == 1 else
+            " The Mac mini's own copies of weeks 17 and 18 are damaged; John "
+            "puts them back from a backup."))
+
+
+@pytest.mark.parametrize("how", ["gone", "garbled"])
+def test_a_copy_without_a_usable_checksum_list_is_damaged_too(tmp_path, how):
+    from sffl import collect as col
+    unit = tmp_path / "2026" / "cbs-weekly" / "wk04" / "2027-01-13-backfill"
+    unit.mkdir(parents=True)
+    if how == "garbled":
+        (unit / col.MANIFEST).write_bytes(b"\xff no list\n")
+    step, path = col.to_archive({}, "", str(tmp_path), 2026, 4,
+                                "2027-01-13-backfill")
+    assert (step.status, step.damaged, path) == (col.FAILED, 4, None)
+    assert col.MANIFEST in step.detail and str(unit) in step.detail
+    # A page that can't be filed is not damage, and trying again can mend it.
+    step, _path = col.to_archive({"K.txt": str(tmp_path / "none")}, "",
+                                 str(tmp_path), 2026, 5, "2027-01-13-backfill")
+    assert (step.status, step.damaged) == (col.FAILED, None)
+
+
+def test_the_weekly_note_does_not_offer_a_rerun_for_a_damaged_copy(monkeypatch):
+    from argparse import Namespace
+    from sffl import collect as col
+    said = []
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda _kind, _title, words, **_kw: said.append(words))
+    for damaged in (None, 4):
+        cli._notify_collect_failure(
+            [col.Step("archive", "2026-10-06-results", col.FAILED, "why",
+                      damaged)], Namespace(alert_rc=0))
+    assert "Rerunning the same collect" in said[0]
+    assert said[1].endswith("- archive 2026-10-06-results: why\nNothing was "
+                            "overwritten.")
 
 
 @pytest.mark.parametrize("copy_is", ["good", "damaged"])
@@ -1155,8 +1248,8 @@ def test_a_rollover_confirmed_on_the_last_morning(january, copy_is):
     assert r.returncode == 1 and "2027-01-20" not in _saved(january)
     assert _said(january.home) == (
         "collect-failed", COPY_FAILED, "info",
-        "CBS has rolled over to the next season." + MINI
-        + " The earlier copies of weeks 17 and 18 stay." + LAST)
+        "CBS has rolled over to the next season." + DAMAGED % 17
+        + " The earlier copies of week 18 stay." + LAST)
 
 
 def test_a_sweep_that_broke_on_the_last_morning_checks_the_mini_too(january):
@@ -1166,8 +1259,8 @@ def test_a_sweep_that_broke_on_the_last_morning_checks_the_mini_too(january):
     january("2027-01-31", RIG_HANG="/stats/", SFFL_SWEEP_GRACE_S="0",
             SFFL_SWEEP_TIMEOUT_S="8")
     assert _said(january.home) == _stopped(
-        ": 0 of 2 results are in." + MINI
-        + " The earlier copies of weeks 17 and 18 stay." + LAST, COPY_FAILED)
+        ": 0 of 2 results are in." + DAMAGED % 18
+        + " The earlier copies of week 17 stay." + LAST, COPY_FAILED)
 
 
 def test_with_everything_in_and_copied_john_has_nothing_to_take(january):

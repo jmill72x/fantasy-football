@@ -423,7 +423,8 @@ What it can't tell is never taken as "not started". The digest still goes out, w
 exit code:
 
 - `Couldn't tell which games have started (<why>), so no moves or pickups are suggested`: the
-  page shows another week, no kickoff on it could be read, or the week-1 date is missing.
+  page shows another week, no kickoff on it could be read, the week-1 date is missing or can't
+  be used (in quotes in the league profile, say), or the Mac's clock can't be used.
   `BEST LINEUP IF NO GAME HAS STARTED` is then only that. No readable kickoff at all means CBS
   changed the page: see `cbs_roster.parse_games`.
 - `Couldn't read the kickoff for <player>`: only his line, and no teammate or opponent on the
@@ -434,7 +435,8 @@ exit code:
   longer starts with `W` reads as another team's name (`cbs_weekly.classify_avail_tab`). The
   fewest on any RB-WR-TE page saved up to 2026-12-29 was 1,606, so CBS has changed it.
 
-**By hand**, `sffl week` and `sffl lineup` follow the same rules. `week` takes the kickoffs from
+**By hand**, `sffl week` and `sffl lineup` follow the same rules. When `week` can't tell, it says
+so in the same words, prints the lineup alone and exits 0. It takes the kickoffs from
 `data/captures/roster.txt`, the page the last alert saved (`--team-page` names another), and
 prints when that was: a game the NFL moved since isn't seen. Without `--current` it takes who is
 starting from that page too (`kickoffs and starters from the team page saved ...`), so a change

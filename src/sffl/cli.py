@@ -592,27 +592,47 @@ def _weeks_left(args, lg, since):
 NO_COPY = "ot every backup copy could be made or checked."
 NOT_FILED = "he Mac mini couldn't file or check every page."
 
-# Where copying failed. `mini`: filing a page in the archive, or a copy there
-# that no longer matches its checksum. `backup`: the Pi or the private repo.
-CopyTrouble = collections.namedtuple("CopyTrouble", "mini backup")
-NO_TROUBLE = CopyTrouble(False, False)
+# Where copying failed. `mini`: filing a page in the archive, or checking one
+# there. `backup`: the Pi or the private repo. `damaged`: the weeks whose copy
+# in the archive no longer matches its checksum, which no later try mends.
+CopyTrouble = collections.namedtuple("CopyTrouble", "mini backup damaged")
+NO_TROUBLE = CopyTrouble(False, False, ())
 
 
 def _copy_trouble(steps):
     """The `CopyTrouble` in the steps of `collect`."""
     from sffl import collect as col
 
-    where = [step.where for step in col.failed(steps)]
-    return CopyTrouble("archive" in where,
-                       any(name != "archive" for name in where))
+    bad = col.failed(steps)
+    where = [step.where for step in bad if step.damaged is None]
+    return CopyTrouble(
+        "archive" in where, any(name != "archive" for name in where),
+        tuple(sorted({s.damaged for s in bad if s.damaged is not None})))
+
+
+def _on_the_mini(trouble):
+    """What went wrong on the mini itself: "" or sentences that each start with
+    " The Mac mini"."""
+    from sffl.season_page import weeks_text
+
+    words = " T" + NOT_FILED if trouble.mini else ""
+    if trouble.damaged:
+        words += (" The Mac mini's own %s of %s %s damaged; John puts %s back "
+                  "from a backup."
+                  % (("copy", weeks_text(trouble.damaged), "is", "it")
+                     if len(trouble.damaged) == 1 else
+                     ("copies", weeks_text(trouble.damaged), "are", "them")))
+    return words
 
 
 def _stay(kept, trouble):
     """That an earlier sweep's copies of the weeks `kept` stay, and whether the
     Pi or the private repo may not have them all. Trouble on the mini has its
-    own sentence, and then this one doesn't vouch for the mini."""
+    own sentence, and then this one doesn't vouch for the mini. A damaged copy
+    is not one that stays."""
     from sffl.season_page import weeks_text
 
+    kept = [w for w in kept if w not in trouble.damaged]
     if not kept:
         return " N" + NO_COPY if trouble.backup else ""
     return " The earlier copies of %s stay%s" % (
@@ -620,11 +640,15 @@ def _stay(kept, trouble):
         "%s, but n%s" % ("" if trouble.mini else " on the Mac mini", NO_COPY))
 
 
-def _ending(last_try, finished=False):
-    """What happens next. `finished`: everything is in and copied."""
+def _ending(last_try, finished=False, damaged=False, more=True):
+    """What happens next. `finished`: everything is in and copied. `damaged`: a
+    copy on the mini is, and a morning mends only what else there is, if there
+    is any `more`."""
     if not last_try:
-        return (" It tries again each morning at 9:00 AM. You hear from it "
-                "when that changes.")
+        if damaged and not more:
+            return ""
+        return (" It tries %sagain each morning at 9:00 AM. You hear from it "
+                "when that changes." % ("the rest " if damaged else ""))
     return " That was the last try by itself" + (
         ", and nothing is left to do." if finished
         else "; John takes it by hand.")
@@ -638,7 +662,7 @@ def _what_next(left, kept, last_try, trouble=NO_TROUBLE):
     from sffl.season_page import weeks_text
 
     if not last_try:
-        return _ending(last_try)
+        return _ending(last_try, damaged=bool(trouble.damaged))
     gone = [w for w in left if w not in kept]
     return ((" Still missing: %s." % weeks_text(gone) if gone else "")
             + _stay(kept, trouble)
@@ -817,7 +841,7 @@ def _say_stopped(args, runner=None):
             kept = _earlier_copies(args, lg, since, left)
             if last_try:
                 # Until the copies are made.
-                trouble = CopyTrouble(mini=False, backup=True)
+                trouble = NO_TROUBLE._replace(backup=True)
                 units = [(w, _swept_unit(_season_dir(args, lg), lg.season, w,
                                          day))
                          for w, day in sorted(since.items()) if w not in left]
@@ -831,8 +855,7 @@ def _say_stopped(args, runner=None):
                     print("WARN: sweep: the copies broke off (%s)"
                           % type(exc).__name__, file=sys.stderr)
             rest = ": %d of %d results are in.%s%s" % (
-                len(since) - len(left), len(since),
-                " T" + NOT_FILED if trouble.mini else "",
+                len(since) - len(left), len(since), _on_the_mini(trouble),
                 _what_next(left, kept, last_try, trouble))
     except Exception as exc:
         print("WARN: sweep: can't tell what is in (%s)" % type(exc).__name__,
@@ -1043,18 +1066,23 @@ def _sweep(args, capture_fn, runner):
         if earlier or not left:         # nothing but a copy is missing
             if earlier:
                 words = ("CBS has rolled over to the next season."
-                         + (" T" + NOT_FILED if trouble.mini else "")
-                         + _stay(kept, trouble))
-            elif trouble.mini:
-                words = "%s are in, but t%s%s" % (name, NOT_FILED,
-                                                  _stay({}, trouble))
+                         + _on_the_mini(trouble) + _stay(kept, trouble))
+            elif trouble.mini or trouble.damaged:
+                words = "%s are in, but t%s%s" % (
+                    name, _on_the_mini(trouble)[2:], _stay({}, trouble))
             else:
                 words = "%s are in on the Mac mini, but n%s" % (name, NO_COPY)
-            about, rest = words, _ending(last_try)
+            about, rest = words, _ending(
+                last_try, damaged=bool(trouble.damaged),
+                more=trouble.mini or trouble.backup)
         else:
             kind, why = _why_missing(left, shown, refused, unread)
-            if trouble.mini:            # a reason of its own, so always said
-                kind, why = kind + " mini", why + " T" + NOT_FILED
+            # Reasons of their own, so always said.
+            if trouble.mini:
+                kind += " mini"
+            if trouble.damaged:
+                kind += " damaged %s" % list(trouble.damaged)
+            why += _on_the_mini(trouble)
             words = "%s are not all in: %d of %d results.%s" % (
                 name, n, len(weeks), why)
             about = "%s, %d in, %s %s" % (name, n, kind, left)
@@ -1096,7 +1124,8 @@ def _notify_collect_failure(bad, args):
     for s in bad[:6]:
         lines.append("- %s %s: %s" % (s.where, s.unit, s.detail[:160]))
     words = "Nothing was overwritten."
-    if not any(s.where == "check" for s in bad):    # a rerun won't mend those
+    # A rerun mends neither a doubtful page nor a damaged copy on the mini.
+    if not any(s.where == "check" or s.damaged is not None for s in bad):
         words += (" Rerunning the same collect fills in only the missing "
                   "copies.")
     lines.append(words)
@@ -2436,7 +2465,7 @@ def _cmd_week(args):
                 available_rows.append(p)
             elif in_time is False:
                 too_late += 1
-            elif clear_date_passed(p.avail, locks.now.date()):
+            elif locks.now and clear_date_passed(p.avail, locks.now.date()):
                 old_date += 1
             else:
                 no_date += 1
@@ -2643,6 +2672,11 @@ def _game_locks(roster_path, week, season, week1):
     from sffl import cbs_roster, gameday
     from sffl.identity import normalize_team
 
+    try:
+        now = _eastern_now()
+    except Exception as exc:
+        return gameday.Locks({}, None, None, "the clock can't be used: %s"
+                             % type(exc).__name__)
     failed = None
     try:
         try:
@@ -2657,13 +2691,12 @@ def _game_locks(roster_path, week, season, week1):
         except Exception as exc:
             shown, games = None, []
             failed = "reading the kickoffs failed: %s" % type(exc).__name__
-        locks = gameday.read_locks(games, shown, week, season, week1,
-                                   _eastern_now())
+        locks = gameday.read_locks(games, shown, week, season, week1, now)
         # Before the week starts no page is needed, so that is no problem.
         return (locks._replace(problem=failed) if failed and locks.problem
                 else locks)
     except Exception as exc:
-        return gameday.Locks({}, None, None, "reading the kickoffs failed: %s"
+        return gameday.Locks({}, now, None, "reading the kickoffs failed: %s"
                              % type(exc).__name__)
 
 
