@@ -520,26 +520,51 @@ def collect_units(units, archive_root, season, repo=None, pi_host=None,
     return steps
 
 
+def _good_copy(weeks, week, unit):
+    """Whether the folder `weeks` has a copy of the unit that matches its own
+    checksums. OSError when nobody can tell: when `weeks` isn't there, or it or
+    a folder in it can't be opened. A week or unit that isn't in it is a no."""
+    os.stat(os.path.join(weeks, "."))   # "." asks for the right to go in
+    folder = weeks
+    try:
+        for name in (week_dir(week), unit):
+            folder = os.path.join(folder, name)
+            os.stat(os.path.join(folder, "."))
+    except FileNotFoundError:
+        return False
+    try:
+        return verify_manifest(folder) is None
+    except ValueError:                  # a garbled checksum list
+        return False
+
+
+# The same questions, for the Pi. To fill in: the folder of the weeks, the week
+# and the unit (each twice), the checksum list.
+_ON_THE_PI = (
+    "if ! cd %s; then echo CLOSED; elif [ ! -e %s ]; then echo NONE; "
+    "elif ! cd %s; then echo CLOSED; elif [ ! -e %s ]; then echo NONE; "
+    "elif ! cd %s; then echo CLOSED; elif sha256sum -c --status %s; then "
+    "echo GOOD; else s=BAD; for f in . *; do if [ -e \"$f\" ] && "
+    "[ ! -r \"$f\" ]; then s=CLOSED; fi; done; echo $s; fi")
+
+
 def _backup_of(season, week, unit, repo, pi_host, runner):
     """`Step.backup` for one unit. A copy is good when it matches its own
     checksums. The Pi is asked only when the private repo has none."""
     known = bool(repo and pi_host)
     try:
-        if repo and verify_manifest(os.path.join(
-                repo, str(season), "cbs", "weekly", week_dir(week),
-                unit)) is None:
+        if repo and _good_copy(os.path.join(repo, str(season), "cbs", "weekly"),
+                               week, unit):
             return "the private repo"
-    except ValueError:                  # a garbled checksum list
-        pass
     except OSError:
         known = False
     if pi_host:
         try:
-            folder = shlex.quote("%s/%s/cbs-weekly/%s/%s" % (
-                pi_root(pi_host, runner), season, week_dir(week), unit))
-            proc = _ssh(pi_host, "if [ ! -e %s ]; then echo NONE; elif cd %s && "
-                        "sha256sum -c --status %s; then echo GOOD; else echo "
-                        "BAD; fi" % (folder, folder, MANIFEST), runner)
+            weeks, wk, name = (shlex.quote(part) for part in (
+                "%s/%s/cbs-weekly" % (pi_root(pi_host, runner), season),
+                "./" + week_dir(week), "./" + unit))
+            proc = _ssh(pi_host, _ON_THE_PI % (weeks, wk, wk, name, name,
+                                               MANIFEST), runner)
             state = (proc.stdout or "").strip()
             if proc.returncode == 0 and state == "GOOD":
                 return "the Pi"

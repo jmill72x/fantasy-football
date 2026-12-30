@@ -661,7 +661,10 @@ def home(tmp_path):
         'echo "$*" >> "$STUB_LOG"',
         'if [ "$4" = rest ] && [ -n "$REST_RC" ]; then exit "$REST_RC"; fi\n'
         'case "$4/$RIG_LIGHT" in rest/*|alert/|login-check/|sweep/) shift 3; '
-        'exec "$RIG_PY" -I "$RIG_MAIN" "$@" ;; esac\n'
+        # Python keeps no compiled copy of the modules here, and compiling them
+        # was two thirds of every start. The tests of one run share theirs.
+        'exec "$RIG_PY" -I -X pycache_prefix="$RIG_PYC" "$RIG_MAIN" "$@" ;; '
+        'esac\n'
         'echo "$*" >> "${STUB_LOG:-/dev/null}"'))
     _exe(tmp_path / "bin" / "date", '#!/bin/bash\nif [ "$1" = "+%A" ]; then '
          'echo "${FAKE_DAY:-Friday}"; else exec /bin/date "$@"; fi\n')
@@ -710,6 +713,7 @@ def home(tmp_path):
                                                         "xcrun_nocache")}
         e.update(HOME=str(where), RIG=str(rig), RIG_PY=sys.executable,
                  RIG_MAIN=str(tmp_path / "rig.py"), RIG_WEEK=str(week),
+                 RIG_PYC=str(tmp_path.parent / "pyc"),
                  PATH="%s:/usr/bin:/bin" % (tmp_path / "bin"),
                  CLAUDE_BIN="/nonexistent/claude-must-not-run", **env)
         return subprocess.run(

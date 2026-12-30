@@ -1260,7 +1260,36 @@ def test_a_mistyped_league_file_does_not_stop_the_tuesday_digest(
                               "2026-09-09")
     _rc, out = alert_env.run(capsys, "--kind", "tuesday", "--week1",
                              "2026-09-09", "--league", str(path))
-    assert "BEST LINEUP" in out and out == good
+    assert "BEST LINEUP" in out
+    # Word for word the same but for the trade block.
+    before, block = good.split("TRADE TARGETS")
+    assert out == before + NO_TRADES + block[block.index("\n\n"):]
+
+
+NO_TRADES = ("TRADE TARGETS unavailable: the trade deadline in the league file "
+             "can't be read, so trades may have closed")
+
+
+def test_no_trade_is_suggested_on_a_deadline_that_cannot_be_read(
+        alert_env, capsys, monkeypatch):
+    # Low 1 of 12-30: the real deadline has passed, and the digest had tips.
+    import datetime
+    monkeypatch.setattr("sffl.season.today",
+                        lambda: datetime.date(2026, 12, 15))
+    path = alert_env.tmp / "league.yaml"
+    path.write_text(open("leagues/sffl/2026.yaml").read().replace(
+        "trade_deadline: 2026-12-10", 'trade_deadline: "2026-12-10"'))
+    for group in ("RB-WR-TE-ROS", "TQB-ROS", "K-ROS", "DST-ROS"):
+        alert_env.fail_group(group, AssertionError("read for nothing"))
+
+    def digest(*extra):
+        return alert_env.run(capsys, "--league", str(path), *extra)[1]
+
+    lines = digest("--kind", "tuesday").splitlines()
+    assert [x for x in lines if "TRADE" in x] == [NO_TRADES]
+    # Friday's has no trade block, and `--no-trade` asked for none.
+    assert "TRADE" not in digest()
+    assert "TRADE" not in digest("--kind", "tuesday", "--no-trade")
 
 
 def test_the_alert_command_accepts_all_three_scheduled_kinds():

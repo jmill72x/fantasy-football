@@ -1302,33 +1302,133 @@ def test_after_a_rollover_no_week_is_promised_from_cbs(january):
         "week 18 stay.")
 
 
-@pytest.mark.parametrize("found", ["GOOD", "BAD", "NONE"])
-def test_what_the_pi_is_asked_about_a_copy(tmp_path, found):
-    # The real shell line, with a folder in the place of the Pi's.
+def _backup(weeks, state):
+    """A backup's folder of the weeks, as it was found: `good`, or what is
+    wrong with it. Returns the folder whose rights to give back, if any."""
     from sffl import collect as col
-    unit = tmp_path / "2026" / "cbs-weekly" / "wk04" / "u"
-    if found != "NONE":
-        unit.mkdir(parents=True)
-        (unit / "K.txt").write_text("page")
-        col.write_manifest(str(unit))
-    if found == "BAD":
+    unit = weeks / "wk04" / "u"
+    unit.mkdir(parents=True)
+    (unit / "K.txt").write_text("page")
+    col.write_manifest(str(unit))
+    what, _, where = state.partition(" ")
+    place = {"unit": unit, "week": unit.parent, "folder": weeks,
+             "page": unit / "K.txt"}.get(where)
+    if what == "no":
+        shutil.rmtree(str(place))
+    elif what == "empty":
+        shutil.rmtree(str(place))
+        place.mkdir()
+    elif what == "closed":
+        place.chmod(0)
+        return place
+    elif what == "changed":
         (unit / "K.txt").write_text("damaged")
+    return None
+
+
+@pytest.mark.parametrize("asked", ["the private repo", "the Pi"])
+@pytest.mark.parametrize("state,answer", [
+    ("good", True), ("changed", ""), ("no unit", ""), ("empty unit", ""),
+    ("no week", ""), ("empty folder", ""),
+    # Low 2 of 12-30: here nobody can say that it has none.
+    ("no folder", None), ("closed folder", None), ("closed week", None),
+    ("closed unit", None), ("closed page", None)])
+def test_where_a_good_copy_is_looked_for(tmp_path, asked, state, answer):
+    # The Pi gets the real shell line, with a folder in the place of its own.
+    from sffl import collect as col
+    pi, repo = tmp_path / "p i", tmp_path / "repo"
+    states = {"the private repo": "no unit", "the Pi": "no unit", asked: state}
 
     def ssh(argv, **kw):
         assert argv[0] == "ssh"
         if "ls -d /srv" in argv[-1]:
-            return subprocess.CompletedProcess(argv, 0, "/srv/x/Documents\n",
+            return subprocess.CompletedProcess(argv, 0, "/srv/x y/Documents\n",
                                                "")
-        line = argv[-1].replace("/srv/x/Documents/fantasy-football-data",
-                                str(tmp_path))
+        line = argv[-1].replace("/srv/x y/Documents/fantasy-football-data",
+                                str(pi))
         return subprocess.run(["/bin/sh", "-c", line], **kw)
 
+    closed = [_backup(pi / "2026" / "cbs-weekly", states["the Pi"]),
+              _backup(repo / "2026/cbs/weekly", states["the private repo"])]
     step = col.Step("archive", "u", col.FAILED, "why", 4)
-    col.find_backups([step], 2026, str(tmp_path / "none"), "pi", ssh)
-    assert step.backup == {"GOOD": "the Pi"}.get(found, "")
+    try:
+        col.find_backups([step], 2026, str(repo), "pi", ssh)
+    finally:
+        for path in closed:
+            if path is not None:
+                path.chmod(0o700)
+    assert step.backup == (asked if answer is True else answer)
     # Told not to ask one of the two, nobody can say that neither has it.
     col.find_backups([step], 2026, None, None, ssh)
     assert step.backup is None
+
+
+@pytest.mark.parametrize("answers,worst", [
+    (["the Pi", ""], ""), (["the Pi", None], None), ([None, ""], ""),
+    (["the Pi", None, ""], ""), (["the Pi", "the Pi"], "the Pi")])
+def test_two_damaged_copies_of_one_week_say_the_worst(answers, worst):
+    from sffl import collect as col
+    for order in (answers, answers[::-1]):
+        steps = [col.Step("archive", "u", col.FAILED, "why", 5)]
+        steps[0].backup = "the private repo"
+        for backup in order:
+            steps.append(col.Step("archive", "u", col.FAILED, "why", 4))
+            steps[-1].backup = backup
+        assert cli._copy_trouble(steps).damaged == {
+            4: worst, 5: "the private repo"}
+
+
+@pytest.mark.parametrize("mornings", [
+    # {a damaged week: where its good copy is}, and whether Jeff hears of it.
+    [("the Pi", True), (None, False), ("the Pi", False), ("", True),
+     (None, False), ("", False), (None, False), ("the private repo", True)],
+    [(None, True), ("the Pi", False), (None, False), ("", True)],
+    # A note that didn't go out is tried again.
+    [("the Pi", True), ("", "fails"), ("", True), (None, False)]])
+def test_only_another_answer_about_a_backup_is_news(tmp_path, monkeypatch,
+                                                    mornings):
+    monkeypatch.setattr(offseason, "STATE", str(tmp_path / "s.json"))
+    sent, problems = [], []
+    monkeypatch.setattr("sffl.notify.deliver", lambda *a, **_k: (
+        sent.append(a) or list(problems)))
+    for n, (backup, news) in enumerate(mornings):
+        del sent[:]
+        problems[:] = ["down"] if news == "fails" else []
+        assert cli._say_failed_sweep("t", "w", "the same", [], False,
+                                     {3: backup, 5: "the Pi"}) == problems
+        assert bool(sent) == bool(news), n
+    # With nothing damaged any more the answers are forgotten.
+    assert cli._say_failed_sweep("t", "w", "the same", [], False, {}) == []
+    assert "backups" not in offseason.load_done()
+
+
+def test_a_pi_that_comes_and_goes_sends_no_note_each_time(january):
+    # Low 4 of 12-30: week 3 is damaged on the mini, and only the Pi has it.
+    down, copy_is = (january.home.home / name for name in ("pi-down",
+                                                           "pi-copy"))
+    down.write_text("")                     # so that the sweep stays open
+    january("2027-01-13")
+    _alerts(january.home)
+    _damage(january, 3)
+    _spoil(january, 3, "gone")
+    for day, pi, note in (
+            ("14", "GOOD", (DAMAGED % 3).replace("the private repo", "the Pi")),
+            ("15", None, ""), ("16", "GOOD", ""), ("17", "NONE", GONE % 3),
+            ("18", None, "")):
+        if pi is None:
+            down.write_text("")
+        else:
+            copy_is.write_text(pi)
+            if down.exists():
+                down.unlink()
+        r, _urls = january("2027-01-" + day)
+        assert r.returncode == 1, day
+        if note:
+            assert _said(january.home)[-1] == (
+                "Weeks 1 to 18 are in, but t" + note[2:]), day
+        else:
+            assert _alerts(january.home) == [], day
+            assert "SWEEP: the same as the last note" in r.stdout, day
 
 
 @pytest.mark.parametrize("how", ["gone", "garbled"])
@@ -1822,6 +1922,54 @@ def test_jeff_hears_of_a_mistyped_date_once_from_all_the_jobs(
     r, urls = january("2027-01-15")
     assert r.returncode == 0 and len(urls) == 18 * 8
     assert _said(january.home)[-1] == "Weeks 1 to 18 are in: 18 of 18 results."
+
+
+@pytest.mark.parametrize("job", ["the 09:00 job", "collect"])
+def test_the_same_mistake_after_a_clean_run_is_said_again(
+        january, collect, monkeypatch, job):
+    # Low 5 of 12-30: quoted, put right, and quoted the same way again.
+    right, wrong = "week1: 2026-09-09", 'week1: "2026-09-09"'
+    record = january.home.root / "data/cache/season-sweeps.json"
+    path = str(january.home.root / "leagues" / "sffl" / "2026.yaml")
+    monkeypatch.setattr(offseason, "STATE", str(record))
+    said = []
+    monkeypatch.setattr("sffl.notify.deliver", lambda *a, **k: said.append(
+        (a[0], a[1], k["severity"], a[2])) or [])
+
+    def run(*extra):
+        if job == "collect":
+            collect("--results-week", "18", "--date", "2027-01-15",
+                    "--league", path, *(extra or ["--notify"]))
+        else:
+            january("2026-12-30", *(["--dry-run"] if extra else []))
+            for sent in _alerts(january.home):
+                said.append(sent)
+        notes = len(said)
+        del said[:]
+        return notes
+
+    assert run() == 0 and not record.exists()   # all is right: not a word
+    _mistype(january, right, wrong)
+    assert run() == 1 and run() == 0
+    _mistype(january, wrong, right)
+    held = record.read_text()
+    assert run("--no-repo") == 0 and record.read_text() == held     # by hand
+    _record(january.home, dict(json.loads(held), said="as it was"))
+    assert run() == 0 and _saved(january) == {"said": "as it was"}
+    _mistype(january, right, wrong)
+    assert run() == 1 and run() == 0
+
+
+def test_a_record_that_cannot_be_cleared_stops_no_job(january):
+    _record(january.home, {"mistyped": "2026 [('week1', 'soon')]"})
+    cache = january.home.root / "data" / "cache"
+    cache.chmod(0o500)
+    try:
+        r, _urls = january("2027-01-12")
+    finally:
+        cache.chmod(0o700)
+    assert (r.returncode, _alerts(january.home)) == (0, [])
+    assert "WARN: the note was not recorded (PermissionError)" in r.stderr
 
 
 def test_a_mistyped_trade_deadline_stops_no_sweep(january):

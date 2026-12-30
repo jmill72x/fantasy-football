@@ -369,9 +369,12 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   quotes, or a date with a time, counts as missing (`LeagueProfile.mistyped`). The jobs go on:
   the digest and `collect` work, `week` prints the lineup without moves (`the season's week-1
   date is missing or can't be read`), `lineup` and `season-page` refuse, and the jobs can't
-  rest or sweep. Jeff gets one note, `The league file has a typing mistake`, and each run logs
+  rest or sweep. Without a readable `trade_deadline:` the Tuesday digest gives no trade tips
+  (`TRADE TARGETS unavailable: the trade deadline in the league file can't be read, so trades may
+  have closed`). Jeff gets one note, `The league file has a typing mistake`, and each run logs
   `WARN: <file>: week1 can't be read`. The 09:00 job exits 1 until `week1:` and `last_week:`
-  can be read.
+  can be read. The same mistake sends a note again only after a run on which nothing was
+  mistyped: the 09:00 job, or a scheduled `collect`.
 - Change `--curves` (its `--curves calibration/` line) if step 6 changed the curves.
 - Refresh the CBS login if it has expired: `./.venv/bin/python ops/cbs_login.py`.
 - Rehearse with `ops/run_alert.sh tuesday --dry-run`. If CBS changed its pages, the
@@ -523,10 +526,14 @@ relies on these alone.
     - **After a rollover CBS can't give the week again** (`John saves what can still be read`):
       only the files that the log line names are damaged. Keep the others, and look at the
       week's other units in the archive, on the Pi and in the private repo.
-    - **`whether there is a good backup couldn't be checked`** (`not known`): the private repo has
-      no good copy and the Pi didn't answer, or the repo's couldn't be read. Look at both by
-      hand once the Pi is back (`sha256sum -c MANIFEST.sha256` in the unit's folder), then do
-      one of the above.
+    - **`whether there is a good backup couldn't be checked`** (`not known`): no good copy
+      was found, and one of the two couldn't be looked at. The Pi didn't answer, or a folder there
+      or in the private repo (`~/Projects/fantasy-football-data/<season>/cbs/weekly`) is gone or
+      can't be opened. Look at both by hand once they are back (`sha256sum -c MANIFEST.sha256` in
+      the unit's folder), then do one of the above. No second note comes when a later morning
+      finds the answer, so read `good backup:` in `logs/cbs-login.log`.
+    - **A week with two damaged copies** gets the worst of their two answers in the note. The log
+      has a line for each.
   - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.

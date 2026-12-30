@@ -668,7 +668,8 @@ non-zero. A push that failed goes out with the next run's push.
 **A note `The league file has a typing mistake`** is no failure: every page was filed. A date
 in the league file is in quotes or has a time, or `last_week` isn't a bare number, so it counts
 as missing. It comes once; the `.err` log names it on every run (`WARN: ... can't be read`).
-Type it bare (preseason runbook, step 13).
+Type it bare (preseason runbook, step 13). While `trade_deadline` can't be read the Tuesday
+digest has one line in place of its trade tips.
 
 **`COLLECT FAILED archive <unit>: checksum mismatch in <folder>`** means that the mini's own
 copy is damaged. The line ends in where a good backup is; what to do is in the preseason

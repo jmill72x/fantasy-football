@@ -18,9 +18,11 @@ from sffl import outside, season
 
 JOBS = ("gameday", "sunday", "tuesday", "friday", "login")
 # {a sweep's day: when it was finished}, "said": what the last note about an
-# unfinished sweep was, and "blank": the first morning on which CBS looked
-# rolled over. Losing it costs one more look at the archive, one more note and
-# one more morning, never the numbers.
+# unfinished sweep was, "backups": {a week damaged on the mini: where a good
+# copy last was}, "blank": the first morning on which CBS looked rolled over,
+# and "mistyped": what the last note about the league file named. Losing it
+# costs one more look at the archive, one more note and one more morning, never
+# the numbers.
 STATE = "data/cache/season-sweeps.json"
 
 Sweep = namedtuple("Sweep", "day weeks")

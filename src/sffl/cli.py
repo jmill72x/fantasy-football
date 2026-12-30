@@ -612,9 +612,14 @@ def _copy_trouble(steps):
 
     bad = col.failed(steps)
     where = [step.where for step in bad if step.damaged is None]
+    damaged = {}
+    # One week can have two damaged copies. Its worst answer counts (none, then
+    # not known, then a place), so no note promises what one of them lacks.
+    for step in sorted((s for s in bad if s.damaged is not None),
+                       key=lambda s: {"": 0, None: 1}.get(s.backup, 2)):
+        damaged.setdefault(step.damaged, step.backup)
     return CopyTrouble(
-        "archive" in where, any(name != "archive" for name in where),
-        {s.damaged: s.backup for s in bad if s.damaged is not None})
+        "archive" in where, any(name != "archive" for name in where), damaged)
 
 
 def _damage(damaged, rolled=False):
@@ -706,48 +711,76 @@ def _failed_title(left, kept, trouble):
             else "The season's last numbers")
 
 
-def _say_failed_sweep(title, words, about, due, last_try):
+def _say_failed_sweep(title, words, about, due, last_try, damaged=None):
     """Send Jeff the note about an unfinished sweep, unless the last one was
     `about` the same thing: a CBS that stays as it is would send it twelve
     mornings in a row. The last try always speaks. Returns `deliver`'s
     problems; only a note that went out is remembered, with the season and the
-    `due` sweeps' days, so it can't silence next January's first one."""
-    from sffl import season
+    `due` sweeps' days, so it can't silence next January's first one.
+
+    `damaged`: `CopyTrouble.damaged`, whose weeks are in `about`. Another
+    answer for one of them is news too, but "couldn't be checked" is no answer:
+    a Pi that comes and goes would send a note each time. So each week is held
+    against the last answer it had."""
+    from sffl import offseason, season
 
     about = "%d %s: %s" % (season.season_for(season.today()),
                            [s.day.isoformat() for s in due], about)
-    problems = _tell_once("said", about, title, words, last_try)
+    last = offseason.load_done().get("backups")
+    last = last if isinstance(last, dict) else {}
+    backups = {str(week): last.get(str(week)) if backup is None else backup
+               for week, backup in (damaged or {}).items()}
+    moved = any(last.get(week) not in (None, backup)
+                for week, backup in backups.items())
+    problems = _tell_once("said", about, title, words, last_try or moved,
+                          backups=backups)
     if problems is None:
         print("SWEEP: the same as the last note, so nothing was sent")
         return []
     return problems
 
 
-def _tell_once(key, about, title, words, always=False):
+def _tell_once(key, about, title, words, always=False, **also):
     """Send Jeff a `collect-failed` note, unless the last one on record under
     `key` was `about` the same thing: then None. Else `deliver`'s problems; only
-    a note that went out is recorded."""
+    a note that went out is recorded. `also` is recorded with it, and when none
+    was needed."""
     from sffl import offseason
     from sffl.notify import deliver
 
-    done = offseason.load_done()
-    if done.get(key) == about and not always:
-        return None
-    problems = deliver("collect-failed", title, words, severity="info")
+    problems = None
+    if offseason.load_done().get(key) != about or always:
+        problems = deliver("collect-failed", title, words, severity="info")
     if not problems:
+        _note_down(**dict(also, **{key: about}))
+    return problems
+
+
+def _note_down(**changes):
+    """Change what the sweeps' record says about the notes; an empty value takes
+    its key out. Without a change nothing is written. A record that can't be
+    written costs one more note, never the job."""
+    from sffl import offseason
+
+    done = offseason.load_done()
+    new = {key: value for key, value in dict(done, **changes).items()
+           if value or key not in changes}
+    if new != done:
         try:
-            offseason.save_done(dict(done, **{key: about}))
-        except Exception as exc:        # then the next one is sent again
+            offseason.save_done(new)
+        except Exception as exc:
             print("WARN: the note was not recorded (%s)" % type(exc).__name__,
                   file=sys.stderr)
-    return problems
 
 
 def _say_mistyped(lg, path, tell):
     """Name what can't be read in the league file at `path` (`lg.mistyped`): in
     the log every time and, with `tell`, to Jeff once. `collect` and the 09:00
-    job share the record, so he hears it from one of them."""
+    job share the record, so he hears it from one of them. With nothing mistyped
+    the record is cleared: the same mistake made again is news."""
     if not lg.mistyped:
+        if tell:
+            _note_down(mistyped=None)
         return
     print("WARN: %s: %s can't be read and counts as missing. A date goes in "
           "bare, without quotes or a time, and a week as a number"
@@ -959,9 +992,11 @@ def _cmd_sweep(args, capture_fn=None, runner=None):
         if args.stopped:
             raise TimeoutError
         lg = load_league(args.league)
-        if {"week1", "last_week"} & set(lg.mistyped):
-            # Without them no sweep can be told to be due, on any day.
+        # Without them no sweep can be told to be due, on any day.
+        blind = {"week1", "last_week"} & set(lg.mistyped)
+        if blind or not lg.mistyped:
             _say_mistyped(lg, args.league, not args.dry_run)
+        if blind:
             return 1
         return _sweep(args, capture_fn, runner)
     except Exception as exc:
@@ -1130,7 +1165,7 @@ def _sweep(args, capture_fn, runner):
         earlier = {}
 
     if (earlier or not left) and not any(trouble):
-        for key in ("said", "blank"):
+        for key in ("said", "backups", "blank"):
             done.pop(key, None)
         done.update((s.day.isoformat(), today.isoformat()) for s in due)
         offseason.save_done(done)
@@ -1144,6 +1179,10 @@ def _sweep(args, capture_fn, runner):
                            severity="info")
         rc = 0
     else:
+        # What went wrong on the mini, for telling whether a note is news. Where
+        # a good copy is counts too (`_say_failed_sweep`).
+        kind = (" mini" if trouble.mini else "") + (
+            " damaged %s" % sorted(trouble.damaged) if trouble.damaged else "")
         if earlier or not left:         # nothing but a copy is missing
             if earlier:
                 words = ("CBS has rolled over to the next season."
@@ -1154,27 +1193,27 @@ def _sweep(args, capture_fn, runner):
                     name, _on_the_mini(trouble)[2:], _stay({}, trouble))
             else:
                 words = "%s are in on the Mac mini, but n%s" % (name, NO_COPY)
-            about, rest = words, _ending(
-                last_try, damaged=bool(trouble.damaged),
-                more=trouble.mini or trouble.backup)
+            # A backup copy that couldn't be made or checked is news only when
+            # nothing else is wrong. Next to trouble on the mini it is a Pi that
+            # comes and goes.
+            kind = ("rolled over" if earlier else "in") + (kind or " backup")
+            rest = _ending(last_try, damaged=bool(trouble.damaged),
+                           more=trouble.mini or trouble.backup)
         else:
-            kind, why = _why_missing(left, shown, refused, unread)
-            # Reasons of their own, so always said.
-            if trouble.mini:
-                kind += " mini"
-            if trouble.damaged:
-                kind += " damaged %s" % sorted(trouble.damaged.items())
+            seen, why = _why_missing(left, shown, refused, unread)
+            kind = seen + kind
             why += _on_the_mini(trouble)
             words = "%s are not all in: %d of %d results.%s" % (
                 name, n, len(weeks), why)
-            about = "%s, %d in, %s %s" % (name, n, kind, left)
             # The title goes by the words.
             trouble = trouble._replace(backup=trouble.backup and last_try)
             rest = _what_next(left, kept, last_try, trouble)
         print("ERROR: sweep: %s" % words, file=sys.stderr)
         print("SWEEP: %s" % words)
-        problems = _say_failed_sweep(_failed_title(left, kept, trouble),
-                                     words + rest, about, due, last_try)
+        problems = _say_failed_sweep(
+            _failed_title(left, kept, trouble), words + rest,
+            "%s, %d in, %s %s" % (name, n, kind, left), due, last_try,
+            trouble.damaged)
         rc = 1
     if problems:
         print("ERROR: sweep: delivery: %s" % ", ".join(problems),
@@ -3534,8 +3573,14 @@ def _cmd_alert(args):
         # trade block is part of that planning message. Friday keeps the
         # practice report. Nothing is captured or said once trades have closed
         # (the 12-15 and 12-22 digests of 2026 still suggested some).
-        if (args.kind == "tuesday" and lg.trades_open(season_mod.today())
-                and not getattr(args, "no_trade", False)):
+        wants_trades = (args.kind == "tuesday"
+                        and not getattr(args, "no_trade", False))
+        if wants_trades and "trade_deadline" in lg.mistyped:
+            # Nobody can tell whether they have closed: better no tip than one
+            # that comes too late.
+            trade_error = ("the trade deadline in the league file can't be "
+                           "read, so trades may have closed")
+        elif wants_trades and lg.trades_open(season_mod.today()):
             try:
                 ros_rows = []
                 # Keyed "<group>-ROS", NOT "<group>": `capture` names the
