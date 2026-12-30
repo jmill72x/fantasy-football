@@ -458,20 +458,22 @@ relies on these alone.
     morning with the same outcome sends nothing (`SWEEP: the same as the last note`). The
     remembered note names the season and the sweeps' days, so last January's can't silence this
     one's, and the day the second sweep comes due says it once more. The last morning
-    (2027-01-31) always speaks, and names the weeks that are still missing.
+    (2027-01-31) always speaks, and names the weeks that are still missing. A week an earlier
+    sweep has isn't missing: it reads `The earlier copies of weeks 17 and 18 stay`, and taking
+    it again by hand is only for late corrections.
     `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.
     One morning can also be CBS's statistics being down, so Jeff's first note only says what CBS
-    showed (`CBS shows nobody as having played in the missing weeks.`). When a later morning
+    showed (`CBS shows nobody as having played in weeks 17 and 18.`). When a later morning
     shows the same he gets `CBS has rolled over to the next season. The earlier copies of weeks
     17 and 18 stay, so nothing is missing.`, and the sweep is recorded as done. A morning
-    between them on which CBS showed anything else starts the count again; a sign-out, or a CBS
-    that gave no page at all, doesn't.
+    between them on which a page showed anything else starts the count again, and so does one
+    that broke or was killed. A sign-out, or pages that didn't load, don't.
   - **It reads unless the check found CBS signed out (exit 3).** Exit 4 can mean only that the
     team page shows no week any more. If CBS gives no page at all, the sweep stops after one
     week. The copies that are missing on the Pi or in the private repo are made first, signed in
-    or not, because they need no CBS.
+    or not, because they need no CBS. If that was all that was left, the sweep is done.
   - A sweep counts as done when every week's four results pages are in the archive and both
     copies were made. The record is `data/cache/season-sweeps.json`; delete it to sweep again.
   - **A page that can't be that week's is refused, and nothing of the week is filed.** CBS's
