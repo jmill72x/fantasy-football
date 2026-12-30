@@ -476,6 +476,7 @@ AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
 LAST = " That was the last try by itself; John takes it by hand."
 LAST_NUMBERS = "The season's last numbers"
 COPY_FAILED = "A copy of the season's numbers failed"
+MINI = " The Mac mini couldn't file or check every page."
 BLANK = "CBS shows nobody as having played in weeks 17 and 18."
 ROLLED = ("CBS has rolled over to the next season. The earlier copies of weeks "
           "17 and 18 stay, so nothing is missing.")
@@ -1086,6 +1087,99 @@ def test_copies_that_break_off_on_the_last_morning_are_said(monkeypatch):
         + LAST)[-1])
 
 
+# A failure on the mini itself is not a backup's (board 1b263a12).
+
+def _damage(january, week, day="2027-01-13"):
+    """One file of the mini's own copy no longer matches its checksum."""
+    with open(str(january.weeks / ("wk%02d" % week) / (day + "-backfill")
+                  / "COLLECTED.txt"), "a") as fh:
+        fh.write("damaged\n")
+
+
+def test_pages_the_mini_cannot_file_are_said_as_that(january):
+    # The last morning: CBS gives good pages, and the disk takes none of them.
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    folders = [january.weeks / "wk17", january.weeks / "wk18"]
+    for folder in folders:
+        folder.chmod(0o500)
+    try:
+        r, _urls = january("2027-01-31")
+    finally:
+        for folder in folders:
+            folder.chmod(0o700)
+    assert "COLLECT FAILED archive 2027-01-31-backfill" in r.stdout
+    assert _said(january.home)[1:] == (
+        COPY_FAILED, "info", "Weeks 17 to 18 are not all in: 0 of 2 results."
+        + MINI + " The earlier copies of weeks 17 and 18 stay." + LAST)
+
+
+@pytest.mark.parametrize("pi", ["down", "up"])
+def test_a_damaged_copy_on_the_mini_is_no_failed_backup(january, pi):
+    down = january.home.home / "pi-down"
+    down.write_text("")                     # so that the sweep stays open
+    january("2027-01-13")
+    _alerts(january.home)
+    _damage(january, 3)
+    if pi == "up":
+        down.unlink()
+    r, urls = january("2027-01-14")
+    assert r.returncode == 1 and urls == []
+    assert "COLLECT FAILED archive 2027-01-13-backfill: checksum" in r.stdout
+    assert _said(january.home)[1:] == (
+        COPY_FAILED, "info",
+        "Weeks 1 to 18 are in, but the Mac mini couldn't file or check every "
+        "page." + ("" if pi == "up" else
+                   " Not every backup copy could be made or checked.") + AGAIN)
+    assert _saved(january).get("2027-01-13") is None
+
+
+@pytest.mark.parametrize("copy_is", ["good", "damaged"])
+def test_a_rollover_confirmed_on_the_last_morning(january, copy_is):
+    # The first sweep is on record, so the Pi being down is no news, but the
+    # mini's own copies are checked before "nothing is missing" is said.
+    assert january("2027-01-13")[0].returncode == 0
+    _blank_out(january)
+    january("2027-01-30")
+    _alerts(january.home)
+    (january.home.home / "pi-down").write_text("")
+    if copy_is == "damaged":
+        _damage(january, 17)
+    r, _urls = january("2027-01-31")
+    if copy_is == "good":
+        assert r.returncode == 0
+        assert _said(january.home) == (
+            "season-sweep", LAST_NUMBERS, "info", ROLLED)
+        assert sorted(_saved(january)) == ["2027-01-13", "2027-01-20"]
+        return
+    assert r.returncode == 1 and "2027-01-20" not in _saved(january)
+    assert _said(january.home) == (
+        "collect-failed", COPY_FAILED, "info",
+        "CBS has rolled over to the next season." + MINI
+        + " The earlier copies of weeks 17 and 18 stay." + LAST)
+
+
+def test_a_sweep_that_broke_on_the_last_morning_checks_the_mini_too(january):
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    _damage(january, 18)
+    january("2027-01-31", RIG_HANG="/stats/", SFFL_SWEEP_GRACE_S="0",
+            SFFL_SWEEP_TIMEOUT_S="8")
+    assert _said(january.home) == _stopped(
+        ": 0 of 2 results are in." + MINI
+        + " The earlier copies of weeks 17 and 18 stay." + LAST, COPY_FAILED)
+
+
+def test_with_everything_in_and_copied_john_has_nothing_to_take(january):
+    cache = january.home.root / "data" / "cache"
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text("not a folder")        # it breaks on writing the record
+    r, _urls = january("2027-01-31")
+    assert r.returncode == 1 and _said(january.home) == _stopped(
+        ": 18 of 18 results are in. That was the last try by itself, and "
+        "nothing is left to do.", LAST_NUMBERS)
+
+
 def test_only_weeks_that_cbs_showed_are_called_blank(january):
     assert january("2027-01-13")[0].returncode == 0
     _alerts(january.home)
@@ -1114,7 +1208,7 @@ def test_only_a_week_with_a_wrong_page_is_called_wrong(january):
     assert "COLLECT FAILED archive 2027-01-20-backfill" in r.stdout
     assert _said(january.home)[-1] == (
         "Weeks 17 to 18 are not all in: 0 of 2 results. What CBS shows for "
-        "week 18 can't be right." + AGAIN)
+        "week 18 can't be right." + MINI + AGAIN)
 
 
 def test_a_sign_out_does_not_hold_up_a_missing_copy(january):

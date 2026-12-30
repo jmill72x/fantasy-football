@@ -5,6 +5,7 @@
 """
 
 import argparse
+import collections
 import csv
 import hashlib
 import os
@@ -589,42 +590,67 @@ def _weeks_left(args, lg, since):
 
 
 NO_COPY = "ot every backup copy could be made or checked."
+NOT_FILED = "he Mac mini couldn't file or check every page."
+
+# Where copying failed. `mini`: filing a page in the archive, or a copy there
+# that no longer matches its checksum. `backup`: the Pi or the private repo.
+CopyTrouble = collections.namedtuple("CopyTrouble", "mini backup")
+NO_TROUBLE = CopyTrouble(False, False)
 
 
-def _stay(kept, uncopied):
-    """That an earlier sweep's copies of the weeks `kept` stay, and, when
-    `uncopied`, that the Pi or the private repo may not have them all."""
+def _copy_trouble(steps):
+    """The `CopyTrouble` in the steps of `collect`."""
+    from sffl import collect as col
+
+    where = [step.where for step in col.failed(steps)]
+    return CopyTrouble("archive" in where,
+                       any(name != "archive" for name in where))
+
+
+def _stay(kept, trouble):
+    """That an earlier sweep's copies of the weeks `kept` stay, and whether the
+    Pi or the private repo may not have them all. Trouble on the mini has its
+    own sentence, and then this one doesn't vouch for the mini."""
     from sffl.season_page import weeks_text
 
     if not kept:
-        return " N" + NO_COPY if uncopied else ""
+        return " N" + NO_COPY if trouble.backup else ""
     return " The earlier copies of %s stay%s" % (
-        weeks_text(kept),
-        " on the Mac mini, but n" + NO_COPY if uncopied else ".")
+        weeks_text(kept), "." if not trouble.backup else
+        "%s, but n%s" % ("" if trouble.mini else " on the Mac mini", NO_COPY))
 
 
-def _what_next(left, kept, last_try, uncopied=False):
-    """The end of a line about a sweep that isn't finished. `kept`: the weeks of
-    `left` an earlier sweep has. They are not missing, only not newer.
-    `uncopied`: a copy failed. Only the last try says so: on any other day the
-    next morning makes it."""
-    from sffl.season_page import weeks_text
-
+def _ending(last_try, finished=False):
+    """What happens next. `finished`: everything is in and copied."""
     if not last_try:
         return (" It tries again each morning at 9:00 AM. You hear from it "
                 "when that changes.")
+    return " That was the last try by itself" + (
+        ", and nothing is left to do." if finished
+        else "; John takes it by hand.")
+
+
+def _what_next(left, kept, last_try, trouble=NO_TROUBLE):
+    """The end of a line about a sweep that isn't finished. `kept`: the weeks of
+    `left` an earlier sweep has. They are not missing, only not newer. Only the
+    last try names a backup copy that failed: on any other day the next morning
+    makes it."""
+    from sffl.season_page import weeks_text
+
+    if not last_try:
+        return _ending(last_try)
     gone = [w for w in left if w not in kept]
     return ((" Still missing: %s." % weeks_text(gone) if gone else "")
-            + _stay(kept, uncopied)
-            + " That was the last try by itself; John takes it by hand.")
+            + _stay(kept, trouble)
+            + _ending(last_try, finished=not left and not any(trouble)))
 
 
-def _failed_title(left, kept, uncopied):
+def _failed_title(left, kept, trouble):
     """The title of a note about an unfinished sweep. "Missing" is only for a
     week that no sweep has. `left` is None when that can't be told."""
     if left is None or len(kept) < len(left):
         return "Season numbers missing"
-    return ("A copy of the season's numbers failed" if uncopied
+    return ("A copy of the season's numbers failed" if any(trouble)
             else "The season's last numbers")
 
 
@@ -719,6 +745,24 @@ def _copy_swept(args, lg, weeks, units, runner):
         runner=runner or subprocess.run)
 
 
+def _copy_kept(args, lg, weeks, done, kept, runner, more=()):
+    """The last try's copies of the weeks an earlier sweep has: `kept`, and the
+    (week, unit)s of `more`. What a recorded sweep already copied isn't made
+    again, but the mini's own copy of it is still held against its checksum,
+    which needs neither the Pi nor the private repo. Returns the steps."""
+    from sffl import collect as col
+
+    units = _never_copied(lg, done, kept)
+    steps = _copy_swept(args, lg, weeks, list(more) + units, runner)
+    for w, unit in sorted(kept.items()):
+        if (w, unit) not in units:
+            # It is there, so this only checks it.
+            step, _path = col.to_archive(
+                {}, "", os.path.expanduser(args.archive), lg.season, w, unit)
+            steps.append(step)
+    return steps
+
+
 def _first_blank(first, due, today, blank, other):
     """The day CBS first looked rolled over, as "YYYY-MM-DD", or None. It has
     rolled over when that is before today: on one morning it can also be CBS's
@@ -762,39 +806,38 @@ def _say_stopped(args, runner=None):
     """Tell Jeff that a sweep broke or was ended. What can't be found out never
     stops the note. On the last try it first makes the copies: the sweep may not
     have come to them, and no later morning does."""
-    from sffl import collect as col
-
     first = "The sweep for the season's last numbers stopped before it finished"
     rest = (". It tries again each morning at 9:00 AM until the jobs rest; "
             "after that John takes it by hand.")
-    left, kept, due, last_try, uncopied = None, {}, [], False, False
+    left, kept, due, last_try, trouble = None, {}, [], False, NO_TROUBLE
     try:
         lg, _today, done, due, since, last_try = _sweep_plan(args)
         if since:
             left = _weeks_left(args, lg, since)
             kept = _earlier_copies(args, lg, since, left)
             if last_try:
-                uncopied = True             # until the copies are made
+                # Until the copies are made.
+                trouble = CopyTrouble(mini=False, backup=True)
                 units = [(w, _swept_unit(_season_dir(args, lg), lg.season, w,
                                          day))
                          for w, day in sorted(since.items()) if w not in left]
                 try:
-                    steps = _copy_swept(
-                        args, lg, sorted(since),
-                        units + _never_copied(lg, done, kept), runner)
+                    steps = _copy_kept(args, lg, sorted(since), done, kept,
+                                       runner, more=units)
                     for step in steps:
                         print(step.line())
-                    uncopied = bool(col.failed(steps))
+                    trouble = _copy_trouble(steps)
                 except Exception as exc:
                     print("WARN: sweep: the copies broke off (%s)"
                           % type(exc).__name__, file=sys.stderr)
-            rest = ": %d of %d results are in.%s" % (
+            rest = ": %d of %d results are in.%s%s" % (
                 len(since) - len(left), len(since),
-                _what_next(left, kept, last_try, uncopied))
+                " T" + NOT_FILED if trouble.mini else "",
+                _what_next(left, kept, last_try, trouble))
     except Exception as exc:
         print("WARN: sweep: can't tell what is in (%s)" % type(exc).__name__,
               file=sys.stderr)
-    _say_failed_sweep(_failed_title(left, kept, uncopied), first + rest,
+    _say_failed_sweep(_failed_title(left, kept, trouble), first + rest,
                       "stopped %s" % left, due, last_try)
 
 
@@ -966,8 +1009,11 @@ def _sweep(args, capture_fn, runner):
         and _all_blank(left, refused) else {}
     # No morning after the last try makes a copy that is missing, so it makes
     # them whatever CBS showed.
-    copy(_never_copied(lg, done, kept) if last_try else sorted(earlier.items()))
-    uncopied = bool(col.failed(steps))
+    if last_try:
+        steps.extend(_copy_kept(args, lg, weeks, done, kept, runner))
+    else:
+        copy(sorted(earlier.items()))
+    trouble = _copy_trouble(steps)
     for step in steps:
         print(step.line())
     first = _first_blank(blank, due, today, bool(earlier), other)
@@ -979,7 +1025,7 @@ def _sweep(args, capture_fn, runner):
               "later morning shows the same, CBS has rolled over.")
         earlier = {}
 
-    if (earlier or not left) and not uncopied:
+    if (earlier or not left) and not any(trouble):
         for key in ("said", "blank"):
             done.pop(key, None)
         done.update((s.day.isoformat(), today.isoformat()) for s in due)
@@ -995,21 +1041,29 @@ def _sweep(args, capture_fn, runner):
         rc = 0
     else:
         if earlier or not left:         # nothing but a copy is missing
-            words = about = (
-                "CBS has rolled over to the next season." + _stay(kept, True)
-                if earlier else
-                "%s are in on the Mac mini, but n%s" % (name, NO_COPY))
-            rest = _what_next([], {}, last_try)
+            if earlier:
+                words = ("CBS has rolled over to the next season."
+                         + (" T" + NOT_FILED if trouble.mini else "")
+                         + _stay(kept, trouble))
+            elif trouble.mini:
+                words = "%s are in, but t%s%s" % (name, NOT_FILED,
+                                                  _stay({}, trouble))
+            else:
+                words = "%s are in on the Mac mini, but n%s" % (name, NO_COPY)
+            about, rest = words, _ending(last_try)
         else:
             kind, why = _why_missing(left, shown, refused, unread)
+            if trouble.mini:            # a reason of its own, so always said
+                kind, why = kind + " mini", why + " T" + NOT_FILED
             words = "%s are not all in: %d of %d results.%s" % (
                 name, n, len(weeks), why)
             about = "%s, %d in, %s %s" % (name, n, kind, left)
-            uncopied = uncopied and last_try    # the title goes by the words
-            rest = _what_next(left, kept, last_try, uncopied)
+            # The title goes by the words.
+            trouble = trouble._replace(backup=trouble.backup and last_try)
+            rest = _what_next(left, kept, last_try, trouble)
         print("ERROR: sweep: %s" % words, file=sys.stderr)
         print("SWEEP: %s" % words)
-        problems = _say_failed_sweep(_failed_title(left, kept, uncopied),
+        problems = _say_failed_sweep(_failed_title(left, kept, trouble),
                                      words + rest, about, due, last_try)
         rc = 1
     if problems:
@@ -2278,11 +2332,13 @@ def _cmd_week(args):
     # Games that have started, from the team page the last alert saved (board
     # 9ae5fd76): the same rules as the digest. Nothing is printed before the
     # week's first game day.
-    from sffl.alert import NOBODY_TO_DROP, _locked_lines
+    from sffl.alert import NOBODY_FREE, NOBODY_TO_DROP, _locked_lines
+    from sffl.gameday import clear_date_passed
     locks, lock_of, locked, rows = _saved_locks(args, lg, by_key, owned_raw)
     if locks.begun and not locks.problem:
-        print("  kickoffs from the team page saved %s"
-              % _saved_when(args.team_page, locks.now))
+        print("  kickoffs%s from the team page saved %s"
+              % ("" if args.current else " and starters",
+                 _saved_when(args.team_page, locks.now)))
     for line in _locked_lines(locked):
         if line:
             print("  " + line)
@@ -2363,7 +2419,7 @@ def _cmd_week(args):
     available_rows = []
     excluded_owned = 0
     excluded_out_free = []
-    too_late, no_date = 0, 0
+    seen_free, too_late, old_date, no_date = 0, 0, 0, 0
     unclassified_avail = set()
     for k, p in free_rows:
         # `owner_group` is keyed by `p.key()` - see `_merge_projection_
@@ -2371,6 +2427,7 @@ def _cmd_week(args):
         # is re-derived from the row itself rather than from `k`.
         status = classify_by_group[owner_group[p.key()]](p.avail)
         if status == "available":
+            seen_free += 1
             if is_out(p.status):
                 excluded_out_free.append(p)
                 continue
@@ -2379,6 +2436,8 @@ def _cmd_week(args):
                 available_rows.append(p)
             elif in_time is False:
                 too_late += 1
+            elif clear_date_passed(p.avail, locks.now.date()):
+                old_date += 1
             else:
                 no_date += 1
         elif status == "owned":
@@ -2419,6 +2478,10 @@ def _cmd_week(args):
         if no_date:
             print("  %d more left out: CBS didn't say if they clear in time"
                   % no_date)
+        if old_date:
+            print("  %d more left out: the day they clear has passed, so the "
+                  "projection pages may be older than the last claims run. "
+                  "Save them again." % old_date)
 
     base = best_lineup(lg, roster)
     print("\n  best %s: %.2f pts" % (
@@ -2446,7 +2509,12 @@ def _cmd_week(args):
         # test_waiver_ranking_ties_break_by_name_not_page_order). That order is
         # `lineup.add_order`, the digest's too.
         shown = rank_adds(lg, roster, free, args.top)
-        if not free and (too_late or no_date):
+        if not seen_free:
+            print("\n  WAIVER TARGETS: the pickups could not be checked: %s."
+                  % NOBODY_FREE)
+        elif not free and (old_date or no_date):
+            print("\n  WAIVER TARGETS: none that could be checked.")
+        elif not free and too_late:
             print("\n  WAIVER TARGETS: none can be had before his game.")
         else:
             print("\n  WAIVER TARGETS (top %d of %d)   %-8s %-6s %-26s %s"
@@ -2714,7 +2782,8 @@ def _cmd_alert(args):
     import datetime
     import os
 
-    from sffl.alert import (POSITION_NOT_CAPTURED, PROJECTION_MISSING,
+    from sffl.alert import (NOBODY_FREE, POSITION_NOT_CAPTURED,
+                            PROJECTION_MISSING,
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
                             BoardRow, STALE_PROJECTIONS_HOURS,
                             _start_sit_diff, alert_severity,
@@ -3287,11 +3356,13 @@ def _cmd_alert(args):
                     written_paths["RB-WR-TE"],
                     _load_owner_codes(DEFAULT_PROFILE))
                 in_time, unchecked, row_of = [], [], {}
+                seen_free = False
                 for p in projections:
                     if (p.name, p.pos, p.team) in owned_keys:
                         continue
                     if fa_classify(p.avail or "") != "available":
                         continue      # owned by another manager, or unclear
+                    seen_free = True
                     if is_out(p.status):
                         continue      # will not play; not a claim worth making
                     can = locks.in_time(p.team, p.avail or "")
@@ -3302,6 +3373,9 @@ def _cmd_alert(args):
                                   team=p.team, positions=p.positions)
                     row_of[id(c)] = p
                     (in_time if can else unchecked).append(c)
+                if not seen_free:
+                    # A tag in a new shape reads as another manager's team.
+                    waiver_error = NOBODY_FREE
                 best = rank_adds(lg, my_cands, in_time, 3)
                 waiver_blocked = bool(
                     best and not best[0].net and best[0].gain)
@@ -4678,8 +4752,9 @@ def main(argv=None):
                          "without it the optimum is printed with no diff")
     wk.add_argument("--team-page", default="data/captures/roster.txt",
                     help="the saved CBS team page, for the kickoffs of games "
-                         "that may have started (default: the page the last "
-                         "alert saved). Not needed before the week's Wednesday")
+                         "that may have started and, without --current, for "
+                         "who is starting (default: the page the last alert "
+                         "saved). Not needed before the week's Wednesday")
     wk.add_argument("--top", type=int, default=10)
     wk.set_defaults(func=_cmd_week)
 

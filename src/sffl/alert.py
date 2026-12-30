@@ -651,6 +651,11 @@ NOBODY_TO_DROP = ("The players you could drop for one have",
                   "already played, or are worth more.")
 
 
+# Why pickups can't be checked when no row at all reads as available: a tag in
+# a shape `cbs_weekly.classify_avail_tab` doesn't know counts as a team's name.
+NOBODY_FREE = "no player on CBS's pages reads as a free agent"
+
+
 def _unchecked_lines(names):
     """The pickups left out because nothing said if they clear in time."""
     if not names:

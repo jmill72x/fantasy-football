@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2210` passed
+- full_suite: `2221` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f); the notes' words on `john/january-last-note-1229` (board 42778c83), wanted live by Tue 2027-01-19
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9); three leftovers on `john/season-end-leftovers-1230` (board 1b263a12), wanted live by Tue 2027-01-12
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -83,14 +83,22 @@ No plist changed, so nothing needs an install.
 - **"Missing" means that no sweep has the week** (`_earlier_copies` in `cli.py`). For weeks that
   the 01-13 sweep has, the last note says that the earlier copies stay, and the title is "The
   season's last numbers" instead of "Season numbers missing".
-- **The last note says when a backup copy may not be there** (board 42778c83, 2026-12-29, on
-  `john/january-last-note-1229`). On the last try, and only then, the copies of `kept` weeks are
+- **The last note says when a backup copy may not be there** (board 42778c83, in main as
+  64f57e9). On the last try, and only then, the copies of `kept` weeks are
   made too, whatever CBS showed (`_never_copied`: not those of a sweep on record, because it is
   recorded only with every copy made, so a Pi that is down on that one day is no news). A sweep
   that broke that morning makes them in `_say_stopped`. The words are "could be made or checked":
   with the Pi away nobody can tell which. When nothing but a copy failed the title is "A copy of
   the season's numbers failed". The reason names only weeks CBS gave a page of, or a wrong one;
   what counts as the same note goes by the kind of reason, so a lost page is still no news.
+- **A failure on the mini itself is not called a backup's** (board 1b263a12, 2026-12-30,
+  `CopyTrouble` in `cli.py`). A page that couldn't be filed in the archive, or a copy there that
+  fails its checksum, reads "The Mac mini couldn't file or check every page", on any morning.
+  On the last one `_copy_kept` also checks the mini's copies that a recorded sweep made, so a
+  rollover confirmed on 01-31 can't say "nothing is missing" over a damaged one. When a sweep
+  broke that day with everything in and copied, the note says that nothing is left to do.
+  The runbook's by-hand command names the league, and says what no output means and what to do
+  about a half-made folder on the Pi.
 - **The six rare cases** (Ultron's five lows of 12-28 and the 01-12 check, 2026-12-29): the
   weekly copies are checked too, but always kept, and the game logs and the season page skip a
   doubtful one; any weekly copy is enough; two weeks with the same opponents are both refused;
@@ -203,6 +211,13 @@ Off `a858568`, one staged step per board item.
   `ops/run_alert.sh`: change both for 2027.
 - **Checked** by replaying every archived digest: lineup advice is the same on all of them.
   One pickup changed, on Friday 11-20: a defense that had played on Thursday.
+- **Ultron's three lows** (board a234c57c, 2026-12-30, on `john/season-end-leftovers-1230`).
+  `sffl week` says when the projection pages may be older than the last claims run
+  (`gameday.clear_date_passed`), and "none can be had" only when every pickup could be checked.
+  It says that the starters come from the saved team page too, without `--current`. When no
+  player at all reads as a free agent, `week` and the digest say that the pickups couldn't be
+  checked. That never happened on 36 archived pages (fewest: 1,606 rows). Not covered: the
+  trade block and `sffl trade` still take a tag in a new shape for a team's name.
 - **If CBS ever drops the tag's date**, the pickups are named as unchecked, not offered. The
   fallback would be nflverse's schedule file, from the host of the injury report; a job may
   not fetch it without Jeff's OK.
@@ -288,7 +303,8 @@ Saturdays".
   `sffl alert --game-day <weekday>`.
 - **Scheduled.** Both LaunchAgents (`ops/com.sffl.cbs-login.plist` and
   `ops/com.sffl.gameday.plist`) are installed, and the game-day one ran on 12-24
-  (`logs/gameday.log`). `tests/test_gameday.py` holds them to `SLOTS`. Their names stay outside `com.sffl.alert.*`: tests read that pattern as
+  (`logs/gameday.log`). The setup steps and the runbook's season end name both since 12-30
+  (part of board 4e4ff354; `tests/test_end_of_season.py`). `tests/test_gameday.py` holds them to `SLOTS`. Their names stay outside `com.sffl.alert.*`: tests read that pattern as
   digest kinds.
 - **The schedule is CBS's team page**, not an NFL feed: the repo has none, and the page
   already carries every rostered player's kickoff. Replayed on all 26 archived pages: an

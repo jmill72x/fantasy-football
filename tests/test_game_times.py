@@ -393,6 +393,9 @@ def test_week_takes_the_starters_from_the_page_without_a_current_file(week):
     out = week(FRIDAY, current=False)
     assert "Eagles, Ben Birch (starting)" in out
     assert "printing the optimum only" in out
+    # A lineup changed on CBS since then isn't seen, so it says where from.
+    assert ("  kickoffs and starters from the team page saved Fri 10-09 16:45\n"
+            in out)
 
 
 def test_week_leaves_an_unreadable_kickoff_where_it_is(week):
@@ -611,6 +614,35 @@ def test_nobody_left_to_drop_has_its_own_sentence(digest, week):
 def test_week_with_nobody_to_claim_says_so(week):
     out = week(SUNDAY)
     assert "WAIVER TARGETS: none can be had before his game." in out
+    assert "top 0 of 0" not in out
+
+
+def test_week_says_when_the_projection_pages_are_too_old(week):
+    # Thursday's pages on Friday: the claims have run since.
+    old = dict((name, wk.page_tag(team, at("08 16:45")))
+               for name, _pos, team in wk.FREE)
+    out = week(FRIDAY, tags=old)
+    assert ("  4 more left out: the day they clear has passed, so the "
+            "projection pages may be older than the last claims run. Save them "
+            "again.\n" in out)
+    assert "CBS didn't say" not in out and "none can be had" not in out
+    assert "WAIVER TARGETS: none that could be checked." in out
+
+
+def test_week_does_not_call_an_unreadable_tag_out_of_reach(week):
+    out = week(SUNDAY, tags={"Ned Nutmeg": "W"})
+    assert "WAIVER TARGETS: none that could be checked." in out
+    assert "none can be had" not in out
+
+
+def test_a_tag_in_a_new_shape_is_not_taken_for_a_team_in_silence(digest, week):
+    tags = dict((name, "Waivers (10/10)") for name, _pos, _team in wk.FREE)
+    why = "no player on CBS's pages reads as a free agent"
+    out = digest(FRIDAY, tags=tags)
+    assert "WAIVER TARGETS unavailable: " + why in out
+    assert "no free agent would improve" not in out
+    out = week(FRIDAY, tags=tags)
+    assert "WAIVER TARGETS: the pickups could not be checked: " + why in out
     assert "top 0 of 0" not in out
 
 

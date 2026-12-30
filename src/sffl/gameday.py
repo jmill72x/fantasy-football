@@ -72,13 +72,9 @@ BYE = "BYE"
 _CLEARS = re.compile(r"^W \((\d{1,2})/(\d{1,2})\)$")
 
 
-def clear_date(tag, today):
-    """The day a free agent clears waivers, from CBS's own tag ("W (12/30)").
-
-    None when the tag has no readable date, or one that isn't after `today`: a
-    page from before the last claims run says nothing about the next one. The
-    tag has no year; the one nearest to `today` is meant.
-    """
+def _tag_date(tag, today):
+    """The date in CBS's tag ("W (12/30)"), or None. It has no year; the one
+    nearest to `today` is meant."""
     m = _CLEARS.match(tag.strip())
     if not m:
         return None
@@ -87,8 +83,24 @@ def clear_date(tag, today):
                 for n in (-1, 0, 1)]
     except ValueError:
         return None
-    day = min(days, key=lambda d: abs((d - today).days))
-    return day if day > today else None
+    return min(days, key=lambda d: abs((d - today).days))
+
+
+def clear_date(tag, today):
+    """The day a free agent clears waivers, from CBS's own tag ("W (12/30)").
+
+    None when the tag has no readable date, or one that isn't after `today`: a
+    page from before the last claims run says nothing about the next one.
+    """
+    day = _tag_date(tag, today)
+    return day if day and day > today else None
+
+
+def clear_date_passed(tag, today):
+    """Whether the tag has a date that isn't after `today`, so its page may be
+    from before the last claims run."""
+    day = _tag_date(tag, today)
+    return day is not None and day <= today
 
 
 class Locks(namedtuple("Locks", "times now start problem")):

@@ -59,7 +59,7 @@ The three times are in `SLOTS` and in the LaunchAgent: change both together (a t
 them). The logs are
 `logs/cbs-login.*` and `logs/gameday.*`.
 
-All three are `launchd` **LaunchAgent**s (`ops/com.sffl.alert.<kind>.plist`), each
+The three digests are `launchd` **LaunchAgent**s too (`ops/com.sffl.alert.<kind>.plist`), each
 running `ops/run_alert.sh <tuesday|friday|sunday>`.
 
 The script runs from the repo root, but **nothing it runs imports from there**
@@ -133,8 +133,17 @@ silently break every delivery.
    launchctl load ~/Library/LaunchAgents/com.sffl.alert.tuesday.plist
    launchctl load ~/Library/LaunchAgents/com.sffl.alert.friday.plist
    launchctl load ~/Library/LaunchAgents/com.sffl.alert.sunday.plist
+   ```
+   Then the two newer ones, the 09:00 sign-in check and the game-day digest ("The login
+   check", above):
+   ```
+   cp ops/com.sffl.cbs-login.plist ops/com.sffl.gameday.plist ~/Library/LaunchAgents/
+   launchctl load ~/Library/LaunchAgents/com.sffl.cbs-login.plist
+   launchctl load ~/Library/LaunchAgents/com.sffl.gameday.plist
    launchctl list | grep com.sffl
    ```
+   The list must name all five. None is unloaded after the season: they rest by themselves
+   (the preseason runbook, "The jobs rest by themselves").
 
 Before loading, rehearse the exact scheduled command without editing anything:
 ```
@@ -275,6 +284,8 @@ exit status without a queued next run can indicate the job crashed before reachi
 tail logs/alert-tuesday.err
 tail logs/alert-friday.err
 tail logs/alert-sunday.err
+tail logs/cbs-login.err     # the 09:00 sign-in check
+tail logs/gameday.err       # the game-day digest
 ```
 Since 2026-12-23 a run that failed but finished says why in one `ERROR:` line there:
 `ERROR: friday alert: CBS signed us out, ...` names the problem, a failed delivery included,
@@ -419,11 +430,17 @@ exit code:
   roster gives it. He stays where he is, marked `kickoff not known`.
 - `Left out, as CBS didn't say if he clears in time: <pickup>`: his tag has no date, or an old
   one. Everybody named there means CBS changed the tag: see `gameday.clear_date`.
+- `WAIVER TARGETS unavailable: no player on CBS's pages reads as a free agent`: a tag that no
+  longer starts with `W` reads as another team's name (`cbs_weekly.classify_avail_tab`). The
+  fewest on any RB-WR-TE page saved up to 2026-12-29 was 1,606, so CBS has changed it.
 
 **By hand**, `sffl week` and `sffl lineup` follow the same rules. `week` takes the kickoffs from
 `data/captures/roster.txt`, the page the last alert saved (`--team-page` names another), and
-prints when that was: a game the NFL moved since isn't seen. `lineup` reads the page live, and
-refuses if that shows another week than `--week` or no kickoff can be read.
+prints when that was: a game the NFL moved since isn't seen. Without `--current` it takes who is
+starting from that page too (`kickoffs and starters from the team page saved ...`), so a change
+you made on CBS since isn't seen either. `the day they clear has passed` means that the
+projection pages may be older than the last claims run: save them again. `lineup` reads the page
+live, and refuses if that shows another week than `--week` or no kickoff can be read.
 
 A locked starter who is out doesn't make a Friday critical or change the lock screen's title:
 nothing can be done about him. The LOCKED line shows him as `Name [Out]`. If his game was

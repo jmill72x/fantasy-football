@@ -124,7 +124,8 @@ repo side by side under `~/Projects/`, create the venv with `/usr/bin/python3 -m
 .venv` (macOS's Python is 3.9.6, the pinned version), install as above, restore `data/`
 (above), then install the browser for the in-season capture with `./.venv/bin/python -m
 playwright install chromium` and log in to CBS with `./.venv/bin/python ops/cbs_login.py`
-(`docs/operations/in-season-alerting.md`, setup).
+(`docs/operations/in-season-alerting.md`, "First-time setup", which also loads the five
+scheduled jobs: the three digests, the 09:00 sign-in check and the game-day digest).
 
 ### 2. League rules
 
@@ -370,7 +371,10 @@ Intel page quotes; the block's `market_team_qb` line follows it.
   `data/captures/` and re-runs the injury fetch (a `claude -p` call). It collects nothing
   (below); the scheduled runs have already kept their own pages.
 - The launchd jobs stay installed all year and work again from the profile's `until` date
-  (2027-08-01). Check that all five are there: `launchctl list | grep com.sffl`.
+  (2027-08-01). Check that all five are there: `launchctl list | grep com.sffl` names
+  `com.sffl.alert.tuesday`, `com.sffl.alert.friday`, `com.sffl.alert.sunday`,
+  `com.sffl.cbs-login` (the 09:00 sign-in check) and `com.sffl.gameday` (the game-day digest).
+  One that isn't: `docs/operations/in-season-alerting.md`, "First-time setup", step 4.
 
 ## Collect and archive, every week in season
 
@@ -466,9 +470,25 @@ relies on these alone.
     makes the copy. The last morning, on which nothing follows, first tries again itself, also
     for the 01-13 copies of weeks 17 and 18 and when the sweep broke, and then says `not every
     backup copy could be made or checked`. The `COLLECT FAILED` lines in the log say which, and
-    where. To make them by hand, without CBS (it sends Jeff its one line again):
-    `PYTHONPATH=src ./.venv/bin/python -m sffl.cli sweep --check-rc 3`, until the end of
-    February.
+    where. To make them by hand, without CBS, until the end of February:
+    ```bash
+    PYTHONPATH=src ./.venv/bin/python -m sffl.cli sweep --check-rc 3 \
+      --league leagues/sffl/2026.yaml
+    ```
+    - It prints a `COLLECT` line for each copy and sends Jeff its one line again. **No output
+      means that nothing was due, not that the copies are there:** the sweep is on record as
+      done, it is March, or `--league` names another season (without it, `DEFAULT_LEAGUE`,
+      which may be 2027 by then).
+    - **`COLLECT FAILED pi <unit>: sha256sum -c failed on <folder>`** means a half-made folder
+      on the Pi, from a copy that was cut off. No later try replaces it, this command included.
+      Move it aside on the Pi first (`mv <folder> <folder>.half`, the folder as the line gives
+      it), then run the command again.
+  - **`The Mac mini couldn't file or check every page` is no backup's failure.** The log's
+    `COLLECT FAILED archive` line says why. With a full disk or a folder it can't write to, CBS's
+    new pages were not kept: mend that, and the next morning takes them (after the last morning,
+    `collect --backfill-weeks`, below). With `checksum mismatch` the mini's own copy is damaged:
+    move that folder out of the archive and copy the same one back from the Pi or the private
+    repo. The last morning checks the mini's copies too before it says that nothing is missing.
   - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.
@@ -587,7 +607,15 @@ relies on these alone.
     refuses to commit while the manifest holds lines it didn't write
     (`docs/operations/in-season-alerting.md`, `COLLECT FAILED commit`).
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
-- Nothing to switch off: the jobs rest by themselves (the next section).
+- Nothing to switch off: all five jobs rest by themselves (the next section), the 09:00
+  sign-in check (`com.sffl.cbs-login`) and the game-day digest (`com.sffl.gameday`) included.
+  **Look once that those two do,** because they run every day and four days a week:
+  - `tail -3 logs/gameday.log` on or after Wed 2027-01-06 says `the gameday job rests until
+    2027-08-01`.
+  - `tail -3 logs/cbs-login.log` says `the login job rests until 2027-08-01` from the morning
+    after the last sweep is done (2027-01-21 at the earliest), and on 2027-02-01 at the latest.
+  - If one still works after that, its `.err` says why (`WARN: can't tell whether the login job
+    rests`): mend the dates in the league profile. Nothing has to be unloaded.
 
 ### The jobs rest by themselves
 
