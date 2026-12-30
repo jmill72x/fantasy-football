@@ -461,7 +461,15 @@ relies on these alone.
     (2027-01-31) always speaks, and names the weeks that are still missing. A week an earlier
     sweep has isn't missing: it reads `The earlier copies of weeks 17 and 18 stay`, and taking
     it again by hand is only for late corrections.
-    `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
+  - **When only a copy on the Pi or in the private repo failed,** the title is `A copy of the
+    season's numbers failed`, never "missing": the numbers are on the mini. The next morning
+    makes the copy. The last morning, on which nothing follows, first tries again itself, also
+    for the 01-13 copies of weeks 17 and 18 and when the sweep broke, and then says `not every
+    backup copy could be made or checked`. The `COLLECT FAILED` lines in the log say which, and
+    where. To make them by hand, without CBS (it sends Jeff its one line again):
+    `PYTHONPATH=src ./.venv/bin/python -m sffl.cli sweep --check-rc 3`, until the end of
+    February.
+  - `logs/cbs-login.log` names the weeks and pages every time, and why each was refused.
   - **When CBS has rolled over, the sweep ends by itself if an earlier one has the weeks.** That
     is when all four pages of every missing week show nobody as having played, on two mornings.
     One morning can also be CBS's statistics being down, so Jeff's first note only says what CBS

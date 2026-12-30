@@ -28,7 +28,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2193` passed
+- full_suite: `2210` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
@@ -36,7 +36,7 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6); four rare cases closed on `john/january-sweep-1229` (board c2d155c7), wanted live by Tue 2027-01-19
+## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f); the notes' words on `john/january-last-note-1229` (board 42778c83), wanted live by Tue 2027-01-19
 
 Nobody switches the five jobs off in January or on in August, and nobody runs the two sweeps.
 What each job does and why: the runbook, "The jobs rest by themselves" and "End of season".
@@ -83,6 +83,14 @@ No plist changed, so nothing needs an install.
 - **"Missing" means that no sweep has the week** (`_earlier_copies` in `cli.py`). For weeks that
   the 01-13 sweep has, the last note says that the earlier copies stay, and the title is "The
   season's last numbers" instead of "Season numbers missing".
+- **The last note says when a backup copy may not be there** (board 42778c83, 2026-12-29, on
+  `john/january-last-note-1229`). On the last try, and only then, the copies of `kept` weeks are
+  made too, whatever CBS showed (`_never_copied`: not those of a sweep on record, because it is
+  recorded only with every copy made, so a Pi that is down on that one day is no news). A sweep
+  that broke that morning makes them in `_say_stopped`. The words are "could be made or checked":
+  with the Pi away nobody can tell which. When nothing but a copy failed the title is "A copy of
+  the season's numbers failed". The reason names only weeks CBS gave a page of, or a wrong one;
+  what counts as the same note goes by the kind of reason, so a lost page is still no news.
 - **The six rare cases** (Ultron's five lows of 12-28 and the 01-12 check, 2026-12-29): the
   weekly copies are checked too, but always kept, and the game logs and the season page skip a
   doubtful one; any weekly copy is enough; two weeks with the same opponents are both refused;

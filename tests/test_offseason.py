@@ -473,6 +473,9 @@ def _said(home):
 
 AGAIN = (" It tries again each morning at 9:00 AM. You hear from it when that "
          "changes.")
+LAST = " That was the last try by itself; John takes it by hand."
+LAST_NUMBERS = "The season's last numbers"
+COPY_FAILED = "A copy of the season's numbers failed"
 BLANK = "CBS shows nobody as having played in weeks 17 and 18."
 ROLLED = ("CBS has rolled over to the next season. The earlier copies of weeks "
           "17 and 18 stay, so nothing is missing.")
@@ -543,8 +546,11 @@ def test_a_copy_that_failed_is_made_again_without_cbs(january):
     down.write_text("")
     r, _urls = january("2027-01-13")
     assert r.returncode == 1
-    assert _said(january.home)[-1] == (
-        "Weeks 1 to 18 came in, but not every copy was made." + AGAIN)
+    # Nothing is missing, so the title doesn't say so.
+    assert _said(january.home) == (
+        "collect-failed", COPY_FAILED, "info",
+        "Weeks 1 to 18 are in on the Mac mini, but not every backup copy "
+        "could be made or checked." + AGAIN)
     down.unlink()
     r, urls = january("2027-01-14")
     assert (r.returncode, urls) == (0, [])
@@ -959,7 +965,12 @@ def test_a_rollover_with_a_copy_missing_is_no_success(january):
     january("2027-01-20")
     _alerts(january.home)
     january("2027-01-21")
-    assert "not every copy was made" in _said(january.home)[-1]
+    # Nothing came in, so it doesn't say that anything did.
+    assert _said(january.home) == (
+        "collect-failed", COPY_FAILED, "info",
+        "CBS has rolled over to the next season. The earlier copies of weeks "
+        "17 and 18 stay on the Mac mini, but not every backup copy could be "
+        "made or checked." + AGAIN)
     down.unlink()
     r, _urls = january("2027-01-22")
     assert r.returncode == 0
@@ -982,8 +993,128 @@ def test_a_sign_out_on_the_last_day_never_hides_a_missing_copy(january, pi):
     assert "--kind cbs-signed-out" in first
     assert ("2027-01-20" in _saved(january)) == (pi == "up")
     assert ("Weeks 1 to 18 are in: 18 of 18 results." if pi == "up" else
-            "Weeks 1 to 18 came in, but not every copy was made. That was the "
-            "last try by itself; John takes it by hand.") in last
+            "Weeks 1 to 18 are in on the Mac mini, but not every backup copy "
+            "could be made or checked." + LAST) in last
+
+
+@pytest.mark.parametrize("last", ["signed out", "blank", "stopped"])
+@pytest.mark.parametrize("back", [False, True], ids=["away", "back"])
+@pytest.mark.parametrize("where", ["pi", "repo"])
+def test_the_last_morning_makes_or_names_a_missing_copy(january, where, back,
+                                                        last):
+    # Weeks 17 and 18 are only on the mini, from 01-13, and CBS shows nobody as
+    # having played: a copy that no later morning makes.
+    down = january.home.home / "pi-down"
+    repo = january.home.home / "Projects" / "fantasy-football-data"
+    aside = repo.with_name("aside")
+    if where == "pi":
+        down.write_text("")
+    else:
+        repo.rename(aside)
+    january("2027-01-13")
+    _blank_out(january)
+    if last != "blank":                     # else the first one is the last day
+        january("2027-01-20")
+    _alerts(january.home)
+    if back and where == "pi":
+        down.unlink()
+    elif back:
+        aside.rename(repo)
+    env = dict(RIG_HANG="/stats/", SFFL_SWEEP_GRACE_S="0",
+               SFFL_SWEEP_TIMEOUT_S="8") if last == "stopped" else {}
+    r, _urls = january("2027-01-31", signed_out=last == "signed out", **env)
+    note = _alerts(january.home)[-1]
+    made = [line for line in r.stdout.splitlines()
+            if line.startswith("COLLECT OK %s 2027-01-13-backfill" % where)]
+    for week in ("/wk17/", "/wk18/"):
+        assert any(week in line for line in made) == back
+    assert "Season numbers missing" not in note and "Still missing" not in note
+    assert ("--title %s --" % (LAST_NUMBERS if back else COPY_FAILED)) in note
+    assert (" The earlier copies of weeks 17 and 18 stay" + (
+        "." if back else " on the Mac mini, but not every backup copy could "
+        "be made or checked.") + LAST) in note
+
+
+def test_a_pi_that_is_down_only_on_the_last_day_is_no_news(january):
+    # The first sweep is recorded, and it is only once every copy was made.
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    _blank_out(january)
+    (january.home.home / "pi-down").write_text("")
+    january("2027-01-31")
+    assert _said(january.home)[1:] == (
+        LAST_NUMBERS, "info", "Weeks 17 to 18 are not all in: 0 of 2 results. "
+        + BLANK + " The earlier copies of weeks 17 and 18 stay." + LAST)
+
+
+def test_the_last_note_names_a_missing_week_and_a_missing_copy(january):
+    (january.home.home / "pi-down").write_text("")
+    january("2027-01-13", RIG_FAIL="K/3:p/standard/stats")
+    # Until the last day the next morning makes the copy, so it isn't said.
+    assert _said(january.home)[-1] == (
+        "Weeks 1 to 18 are not all in: 17 of 18 results. CBS didn't give every "
+        "page." + AGAIN)
+    january("2027-01-31", RIG_FAIL="K/(3|18):p/standard/stats")
+    assert _said(january.home)[1:] == (
+        "Season numbers missing", "info",
+        "Weeks 1 to 18 are not all in: 16 of 18 results. CBS didn't give every "
+        "page. Still missing: week 3. The earlier copies of week 18 stay on "
+        "the Mac mini, but not every backup copy could be made or checked."
+        + LAST)
+
+
+def test_copies_that_break_off_on_the_last_morning_are_said(monkeypatch):
+    # What ended the sweep can be the copying itself, and then it breaks twice.
+    lg, said = _league(), []
+
+    def broken(*_args):
+        raise RuntimeError
+
+    since = {17: _day("2027-01-20"), 18: _day("2027-01-20")}
+    monkeypatch.setattr(cli, "_sweep_plan", lambda args: (
+        lg, _day("2027-01-31"), {}, [], since, True))
+    monkeypatch.setattr(cli, "_weeks_left", lambda *a: [17, 18])
+    monkeypatch.setattr(cli, "_earlier_copies", lambda *a: {
+        17: "2027-01-13-backfill", 18: "2027-01-13-backfill"})
+    monkeypatch.setattr(cli, "_copy_swept", broken, raising=False)
+    monkeypatch.setattr(cli, "_say_failed_sweep",
+                        lambda *a, **kw: said.append(a))
+    cli._say_stopped(None)
+    assert said[0][:2] == (COPY_FAILED, _stopped(
+        ": 0 of 2 results are in. The earlier copies of weeks 17 and 18 stay "
+        "on the Mac mini, but not every backup copy could be made or checked."
+        + LAST)[-1])
+
+
+def test_only_weeks_that_cbs_showed_are_called_blank(january):
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    _blank_out(january)
+    # On this day week 18 is read first, and then none of week 17's pages load.
+    january("2027-01-21", RIG_FAIL="/17:p/standard/stats")
+    assert _said(january.home)[-1] == (
+        "Weeks 17 to 18 are not all in: 0 of 2 results. CBS shows nobody as "
+        "having played in week 18. CBS didn't give every page." + AGAIN)
+    # When it gives week 17's too and they are as blank, that is no other news.
+    r, _urls = january("2027-01-22")
+    assert r.returncode == 1 and _alerts(january.home) == []
+
+
+def test_only_a_week_with_a_wrong_page_is_called_wrong(january):
+    # Week 17's pages are right, and the mini can't file them.
+    assert january("2027-01-13")[0].returncode == 0
+    _alerts(january.home)
+    january.serve(18, opponents=3)
+    folder = january.weeks / "wk17"
+    folder.chmod(0o500)
+    try:
+        r, _urls = january("2027-01-20")
+    finally:
+        folder.chmod(0o700)
+    assert "COLLECT FAILED archive 2027-01-20-backfill" in r.stdout
+    assert _said(january.home)[-1] == (
+        "Weeks 17 to 18 are not all in: 0 of 2 results. What CBS shows for "
+        "week 18 can't be right." + AGAIN)
 
 
 def test_a_sign_out_does_not_hold_up_a_missing_copy(january):
@@ -1148,8 +1279,8 @@ def test_a_page_that_cannot_be_read_is_named_without_its_words(january):
     assert "Secret Row" not in r.stdout + r.stderr
 
 
-def _stopped(rest):
-    return ("collect-failed", "Season numbers missing", "info",
+def _stopped(rest, title="Season numbers missing"):
+    return ("collect-failed", title, "info",
             "The sweep for the season's last numbers stopped before it "
             "finished" + rest)
 
@@ -1160,7 +1291,7 @@ def test_a_crash_is_said_and_tried_again(january):
     cache.write_text("not a folder")            # so no record can be kept
     r, _urls = january("2027-01-13")
     assert r.returncode == 1 and _said(january.home) == _stopped(
-        ": 18 of 18 results are in." + AGAIN)
+        ": 18 of 18 results are in." + AGAIN, LAST_NUMBERS)
     assert "ERROR: sweep: stopped by FileExistsError\n" in r.stderr
     cache.unlink()
     r, urls = january("2027-01-14")
