@@ -509,7 +509,7 @@ def test_a_record_that_cannot_be_kept_costs_only_that(folder, tmp_path,
     ("2026-12-25 16:50", (), 44),                # Friday to Sunday 11:45
     ("2026-12-27 11:50", (), 54),                # Sunday to Tuesday 16:45
     ("2026-12-22 16:50", CHRISTMAS, 68),         # to Friday 11:45
-    ("2026-12-25 11:50", CHRISTMAS, 6),          # to that day's 16:45
+    ("2026-12-25 11:50", CHRISTMAS, 5),          # to that day's 15:15
     ("2026-10-30 16:50", (), 45),                # the clocks go back
 ])
 def test_the_line_is_good_until_an_hour_past_the_next_job(

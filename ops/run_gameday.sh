@@ -6,10 +6,11 @@
 #            gets one alert when it isn't (`sffl login-check`). In January it
 #            then takes the season's last numbers, once per sweep in the league
 #            profile (`sffl sweep`). On every other day that does nothing.
-#   digest   Wednesday to Saturday at 11:45, 15:15 and 18:45: is today's extra
-#            digest due now? The answer comes from the last saved team page,
-#            offline (`sffl kickoffs --due`), and is no on most days. When it
-#            is yes, this becomes `run_alert.sh sunday` under today's name.
+#   digest   Wednesday to Saturday at 11:45, 15:15 and 18:45: is an extra
+#            digest due now, one per kickoff window? The answer comes from the
+#            last saved team page, offline (`sffl kickoffs --due`), and is no
+#            on most days. When it is yes, this becomes `run_alert.sh sunday`
+#            under today's name.
 #
 # Optional second argument --dry-run: the same decision, nothing sent. The
 # times live in src/sffl/gameday.py (SLOTS) and in the LaunchAgent; they must
@@ -73,6 +74,12 @@ case "$MODE" in
             echo "The extra digest is due: starting run_alert.sh"
             export SFFL_GAME_DAY="$(LC_ALL=C date +%A)"
             exec /bin/bash ops/run_alert.sh sunday $DRY_RUN_FLAG
+        fi
+        # 0 is "not due" and 4 "no team page of this week", which a digest or
+        # the 09:00 check that could not read CBS has left. Anything else is a
+        # crash, so a digest may be missing: say so.
+        if [ "$RC" -ne 0 ] && [ "$RC" -ne 4 ] && [ -z "$DRY_RUN_FLAG" ]; then
+            /bin/bash ops/digest_failed.sh sunday unsure "$(LC_ALL=C date +%A)"
         fi ;;
     *)
         echo "ERROR: unknown mode '$MODE'; use login or digest" >&2

@@ -10,13 +10,19 @@ and does not need a lineup.
 THE RULE (board 16e1b6e7). The regular digests (Tuesday and Friday 16:45,
 Sunday 11:45) come before the usual games: Thursday night, Sunday afternoon,
 Monday night. A holiday or Saturday game can start before the day's digest, or
-on a day with none, so from Wednesday to Saturday a day whose first kickoff no
-digest of that day precedes gets an extra one. It goes out at the last of
-`SLOTS` that leaves `LEAD` before that kickoff: the slots sit 75 minutes ahead
-of the NFL's usual 13:00, 16:30 and 20:00 starts, just after the inactives.
-Thursday night is left out on purpose: it is every week's game, and Tuesday's
-digest covers it. So are Sunday's morning games in Europe. Only the day's
-FIRST kickoff is covered: a later game that day gets no digest of its own.
+on a day with none, so from Wednesday to Saturday every kickoff of his that no
+regular digest of that day precedes gets an extra one. It goes out at the last
+of `SLOTS` that leaves `LEAD` before that kickoff: the slots sit 75 minutes
+ahead of the NFL's usual 13:00, 16:30 and 20:00 starts, just after the
+inactives. Kickoffs with the same slot (16:05 and 16:25) are one window and
+share a digest, so a day gets one per window with a player of his in it (board
+4e4ff354; until 2026-12-31 only the day's first).
+
+Left out on purpose: a Thursday with night games only, which is every week's
+game and Tuesday's digest covers it (on Thanksgiving the night game is a window
+like the others), and Sunday, whose one digest is the 11:45 one: a player in a
+Sunday-morning, late-afternoon or night game, or on Monday, gets no digest of
+his own. The game-day job doesn't run on those days.
 
 Times are the Mac's own, which is Eastern, like CBS's.
 
@@ -239,29 +245,30 @@ def is_this_week(saved_at, now):
     return datetime.datetime.combine(tuesday, _PAGE_TURNS) <= saved_at <= now
 
 
-def extra_digest(games, weekday):
-    """(slot, first kickoff) when that weekday needs its own digest, or None."""
+def extra_digests(games, weekday):
+    """[(slot, its window's first kickoff)] for the digests of its own that
+    weekday needs, in order; empty on most days."""
     if weekday not in (WED, THU, FRI, SAT):
-        return None
-    times = [k.time for k in games if k.weekday == weekday
-             and not (weekday == THU and k.time >= _THURSDAY_NIGHT)]
-    if not times:
-        return None
-    latest = (datetime.datetime.combine(_ANY_DAY, min(times)) - LEAD).time()
-    if weekday in DIGESTS and DIGESTS[weekday] <= latest:
-        return None
-    slots = [s for s in SLOTS if s <= latest]
-    return (slots[-1], min(times)) if slots else None
+        return []
+    times = sorted(k.time for k in games if k.weekday == weekday)
+    if weekday == THU and times and times[0] >= _THURSDAY_NIGHT:
+        return []
+    found = {}
+    for time in times:
+        latest = (datetime.datetime.combine(_ANY_DAY, time) - LEAD).time()
+        slots = [s for s in SLOTS if s <= latest]
+        if slots and not (weekday in DIGESTS and DIGESTS[weekday] <= latest):
+            found.setdefault(slots[-1], time)
+    return sorted(found.items())
 
 
 def is_due(games, now):
-    """Should the job that woke at `now` send the extra digest? True at one
-    slot a day at most: only that slot, and only within GRACE of it."""
-    extra = extra_digest(games, now.weekday())
-    if extra is None:
-        return False
-    slot = datetime.datetime.combine(now.date(), extra[0])
-    return slot <= now < slot + GRACE
+    """Should the job that woke at `now` send an extra digest? True only at
+    a slot that has one, within GRACE of it, so once a window."""
+    return any(
+        datetime.timedelta() <= now - datetime.datetime.combine(
+            now.date(), slot) < GRACE
+        for slot, _kickoff in extra_digests(games, now.weekday()))
 
 
 def next_digest(games, now):
@@ -271,8 +278,8 @@ def next_digest(games, now):
         day = now.date() + datetime.timedelta(days=ahead)
         times = [DIGESTS[day.weekday()]] if day.weekday() in DIGESTS else []
         if ahead <= (1 - now.weekday()) % 7:
-            extra = extra_digest(games, day.weekday())
-            times += [extra[0]] if extra else []
+            times += [slot for slot, _kickoff
+                      in extra_digests(games, day.weekday())]
         for time in sorted(times):
             at = datetime.datetime.combine(day, time)
             if at > now:

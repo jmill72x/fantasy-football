@@ -73,7 +73,7 @@ class _FakeProc(object):
         self.returncode = returncode
         self._stderr = stderr
 
-    def communicate(self):
+    def communicate(self, timeout=None):
         return b"", self._stderr
 
 
@@ -135,7 +135,7 @@ def test_the_keychain_value_is_never_echoed_into_an_error(monkeypatch):
     class _LeakyProc(object):
         returncode = 1
 
-        def communicate(self):
+        def communicate(self, timeout=None):
             return sentinel, b"security: some failure"
 
     monkeypatch.setattr(notify.subprocess, "Popen",
@@ -658,7 +658,7 @@ def test_a_blank_body_never_reaches_the_command(legs, command):
     command(0, _told())
     for blank in ("", " \n\t"):
         answer = notify.job_alert("sunday", "t", blank, actions=_ACTIONS)
-        assert answer == (False, False, "empty alert body")
+        assert answer == (False, False, "empty alert body", False)
     assert not (command.dir / "argv").exists()
 
 
@@ -667,4 +667,40 @@ def test_job_alert_errors_never_quote_the_body(legs):
     # quote the string around it.
     answer = notify.job_alert("sunday", "t", "SENTINEL-4C \ud800")
     assert answer == (False, False,
-                      "job-alert could not run (UnicodeEncodeError)")
+                      "job-alert could not run (UnicodeEncodeError)", False)
+
+
+@pytest.mark.parametrize("code,found,ntfy_down,sent", [
+    (0, dict(discord="off", reached=True, send_ntfy=False), True, True),
+    (1, dict(discord="off", reached=True), True, True),    # critical: a push
+    (1, dict(discord="posted"), True, True),
+    (1, dict(discord="off"), True, False),                 # only in the Feed
+    (1, dict(discord="failed"), True, False),
+    (1, dict(discord="off"), False, True),
+])
+def test_on_sent_is_called_when_a_channel_took_it(legs, command, code, found,
+                                                  ntfy_down, sent):
+    if ntfy_down:
+        legs[0].raises = OSError("no route to host")
+    command(code, _answer(**found))
+    seen = []
+    _deliver(on_sent=lambda: seen.append(1))
+    assert bool(seen) == sent
+
+
+def test_on_sent_is_called_for_discord_alone_and_never_on_a_dry_run(
+        legs, command, monkeypatch):
+    legs[0].raises = OSError("no route to host")
+    seen = []
+    command(2)                              # refused: Discord is tried here
+    _deliver(on_sent=lambda: seen.append(1))
+    assert seen == [1]
+    command(3, _answer(discord="posted", reached=True))
+    legs[1].raises = OSError("x")
+    _deliver(on_sent=lambda: seen.append(2), dry_run=True)
+    assert seen == [1]
+    # Not even when the command's step says a channel took it.
+    monkeypatch.setattr(notify, "job_alert", lambda *a, **k: notify.JobAlert(
+        True, True, None, True))
+    _deliver(on_sent=lambda: seen.append(3), dry_run=True)
+    assert seen == [1]

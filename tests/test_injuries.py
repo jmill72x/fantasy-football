@@ -326,6 +326,16 @@ def test_source_notes_name_each_failed_source(tmp_path):
         "!! sleeper unavailable this run: unknown error"]
 
 
+def test_a_game_days_second_digest_says_espn_was_not_read_again(tmp_path):
+    path = tmp_path / "x.direct.json"
+    path.write_text(json.dumps({"report": [], "intel": [], "meta": {"sources": {
+        "espn": {"ok": False, "skipped": True, "error": "ESPN skipped: last "
+                 "called 2027-01-02T20:15:20, under 12 hours ago"}}}}))
+    assert source_notes(str(path)) == [
+        "ESPN not read again: its limit is once in 12 hours. An earlier "
+        "digest may have its news."]
+
+
 def test_source_notes_say_how_old_the_sleeper_statuses_are(tmp_path):
     path = tmp_path / "x.direct.json"
 

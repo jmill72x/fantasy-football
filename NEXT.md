@@ -28,13 +28,37 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2394` passed
+- full_suite: `2458` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## A DIGEST THAT FAILS SAYS SO, AND ONE PER KICKOFF WINDOW 2026-12-31: built on `john/digest-safety-1231` (board 4e4ff354)
+
+It sits on `john/ruled-out-1230`. How it works: the runbook, "The alert says the digest failed"
+and "When one is due". No plist changed, so nothing needs an install.
+
+- **The last resort.** A crash, a hang or a dying script used to leave Jeff with an old digest
+  and no word. Now one short alert goes out, once a run (`ops/digest_failed.sh`,
+  `src/sffl/last_resort.py`). It depends on the file `sffl alert --outcome` writes, never on the
+  exit code alone: a digest that reports a problem exits 1 too.
+- **A dead browser helper is a `CaptureError`.** Playwright 1.60 then raises a bare `Exception`
+  ("Connection closed while reading from the driver"), which no handler caught. Seen for real by
+  killing its Node process, without a browser. So such a run now sends its digest.
+- **A digest that no channel took is made again**, up to three times in 20 minutes.
+- **One digest per kickoff window** on Wednesday to Saturday. Saturday of week 17 gets two, at
+  15:15 and 18:45; the old rule left out the 20:00 game.
+- **Tests can't send:** they run `digest_failed.sh` in a scratch tree where python is a stub, and
+  its second way finds the Jarvis command by its place beside the real repo, so a copy finds none.
+- **Open:** (1) Sunday after 11:45 and Monday have no digest; that needs new times in the
+  game-day job (the runbook says which). (2) `collect` and `login-check` have no time limit; a hung `collect` would keep that job
+  from starting next time. (3) A restart in the middle of a digest, or a run that never started,
+  is still silent. (4) After a crash the JarvisOS Overview keeps the last digest's line until it
+  shows as old. (5) A day's second digest is not archived.
+- **Not checked live:** no real crash, hang or outage, and no second digest on one day.
 
 ## PLAYERS WHO WON'T PLAY 2026-12-31: built on `john/ruled-out-1230` (boards ec25415e, a9eef65f)
 
@@ -400,9 +424,8 @@ Saturdays".
   a traceback with no digest. It reads `CAPTURE FAILED` and names the login only when CBS
   answered with its sign-in page. The collection note says the digest went out only after
   an alert that exited 0. Not seen with a real browser error, only a stand-in.
-- **Still open:** only the day's first kickoff is covered (Christmas Friday's 16:30 game gets
-  no digest of its own); with the internet down no alert can leave the mini, and none is
-  sent again when it returns.
+- **Closed 2026-12-31** (the section on a digest that fails, above): only the day's first
+  kickoff was covered, and with the internet down nothing was sent again.
 
 ## END OF SEASON 2026: facts and plan (found 2026-12-15, docs only)
 

@@ -27,7 +27,7 @@ themselves".
 | Command | When it should fire | What it does |
 |---|---|---|
 | `ops/run_gameday.sh login` | every day at 09:00 | `sffl login-check`: opens the CBS team page once. Signed in: one line in the log, no alert. Signed out: one alert with the next digest's time and the login command, again each morning until it's fixed. Then `sffl sweep`, which takes the season's last numbers on two days in January and does nothing on any other (the runbook, "End of season"). It is killed after three hours |
-| `ops/run_gameday.sh digest` | Wednesday to Saturday at 11:45, 15:15 and 18:45 | `sffl kickoffs --due`: reads the last saved team page, offline. On most days nothing is due. When it is, runs `ops/run_alert.sh sunday` headed by today's name |
+| `ops/run_gameday.sh digest` | Wednesday to Saturday at 11:45, 15:15 and 18:45 | `sffl kickoffs --due`: reads the last saved team page, offline. On most days nothing is due. When it is, runs `ops/run_alert.sh sunday` headed by today's name. When the check itself crashes, Jeff is told that a digest may be missing |
 
 `login-check` exits 0 when signed in, **3** when signed out and **4** when CBS gave no
 usable answer (CBS or the network is down, or the page isn't the team page). A 4 sends
@@ -41,19 +41,26 @@ lists this week's for Jeff's players and says whether today needs an extra diges
 isn't seen. It takes the newer of the alert's own page and the login check's, and refuses
 one from before Tuesday 16:00, when the page still showed last week.
 
-**When one is due** (`src/sffl/gameday.py`): Wednesday to Saturday, when his first kickoff
-that day isn't at least 45 minutes after a regular digest of the same day. It goes out at the last of the
-three times that leaves 45 minutes, so 11:45 for a 13:00 game and 15:15 for a 16:30 one,
-just after the inactives. On the 2026 pages collected so far that is Thanksgiving, Black
-Friday, Saturday of week 15, Christmas Friday and Saturday of week 16, and no other day.
-Left out on purpose: Thursday night (every week's game, which Tuesday covers) and Sunday
-morning games in Europe. The regular digests still go out, Friday's 16:45 one included.
-Friday's extra digest skips ESPN's news, because ESPN allows one call per 12 hours and the
-16:45 run needs it; it says so in one line.
+**When one is due** (`src/sffl/gameday.py`): Wednesday to Saturday, for every kickoff of his
+that isn't at least 45 minutes after a regular digest of the same day. It goes out at the
+last of the three times that leaves 45 minutes, just after the inactives: 11:45 for a 13:00
+game, 15:15 for 16:30, 18:45 for 20:00. Since 2026-12-31 that is **one digest per kickoff
+window** (board 4e4ff354), so Saturday of week 17 gets two; before, a day got one, for its
+first kickoff. Games with the same time of the three (16:05 and 16:25) share a digest.
+On the 2026 pages collected so far the days are Thanksgiving, Black Friday, Christmas Friday
+and the Saturdays of weeks 15 to 17, and no other.
 
-**Only the day's first kickoff is covered.** A day gets one extra digest at most, so on
-Christmas Friday the 11:45 one precedes the 13:00 game, and nothing is sent between it and
-the 16:30 game. A late inactive there is his to check.
+- **Friday's skip ESPN's news**, because ESPN allows one call per 12 hours and the 16:45 run
+  needs it. Any other day's second digest finds it used too. Both say so in one line.
+- **The second digest of a day is not filed.** An archive unit is a date and a kind, so
+  `sffl collect` finds the first one there, checks it and says `COLLECT EXISTS`.
+- **Left out on purpose:** a Thursday with night games only, every week's game, which Tuesday
+  covers. With an earlier game of his that day (Thanksgiving) the night game gets its digest.
+- **Not covered: Sunday after 11:45, and Monday.** The game-day job doesn't run then. A digest
+  before Sunday's 16:05 and 20:20 games and Monday's 20:15 one would need three more times in
+  `ops/com.sffl.gameday.plist` (Sunday 15:15 and 18:45, Monday 18:45), the job loaded again,
+  and Sunday and Monday in `gameday.extra_digests`, `run_alert.sh`'s and `digest_failed.sh`'s
+  weekday lists and the `--game-day` choices.
 
 The three times are in `SLOTS` and in the LaunchAgent: change both together (a test compares
 them). The logs are
@@ -216,10 +223,12 @@ for the three digests and for a failed collection:
 | Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
 | A January sweep is in | `season-sweep` | `info` | One line. Its title is "Fantasy season's last numbers". It is also how "CBS has rolled over" goes out, once, on the second morning that shows it. A sweep that failed goes as `collect-failed`: once, again when the outcome changes or the next sweep comes due, and on the last morning |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
+| A digest crashed or hung | `digest-failed` | `critical`, on Tuesday `warning` | Nothing checked the lineup ("The alert says the digest failed") |
 | CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. Its title is "CBS is signed out" |
 
 Two cases change the `--kind`, and so the lock screen's title, but not the severity:
-`digest-failed` when the roster or the RB-WR-TE projections couldn't be read, and
+`digest-failed` when the roster or the RB-WR-TE projections couldn't be read (its lock-screen
+title, "Fantasy alert failed to read CBS", also covers a crash), and
 `lineup-fix` on Friday or Sunday when CBS has a starter who won't play or an open slot. A
 `job-alert` too old to know them shows "New alert".
 
@@ -267,10 +276,12 @@ projection.
 
 The digest **always sends**, even when capture or scoring fails outright - `sffl alert`
 composes a message describing exactly what went wrong and still tries to push it (see
-"CAPTURE FAILED" below). So an absent notification almost always means **the job itself
-never ran.** The exceptions: the internet was down when it ran (neither the push nor ntfy
-can leave the mini, and nothing sends it again later; the text is in the `.log`), or the
-alert crashed (its `.err` has the traceback).
+"CAPTURE FAILED" below). Since 2026-12-31 a run that crashes or hangs says so too ("The
+alert says the digest failed"). So an absent notification almost always means **the job
+itself never ran**, or it was stopped by a restart. The exception: the internet was down.
+Then no channel takes the digest, and the job makes a new one after 5, 10 and 20 minutes
+(`the digest could not leave the mini` in the `.err`). After the last,
+`ERROR: the digest never left the mini` stays in the `.err` and the text in the `.log`.
 
 Check:
 ```
@@ -319,6 +330,27 @@ After a login, `launchctl print gui/$(id -u)/com.sffl.alert.<kind>` shows `runs 
 mean the job is broken. This happened on 2026-11-06: the mini rebooted Thu 11-05 16:06,
 the console login came Fri 11-06 16:49, and the Friday 16:45 run never happened.
 
+## "The alert says the digest failed"
+
+Since 2026-12-31 (board 4e4ff354). `sffl alert` ended with nothing sent, and not in a way it
+knows how to report. Jeff gets one short alert, `SFFL Sunday: digest failed`, which tells him
+not to go by an older digest and to check CBS. It never quotes the error. Look for the cause in
+the job's `.err`:
+
+- **"It stopped on an error nobody foresaw"**: a traceback, code that wouldn't load, or the
+  script dying on its own.
+- **"It got stuck and was stopped at its time limit"** (exit 142): the alert has 20 minutes, 30
+  on a Tuesday (`ALERT_LIMIT_S` in `run_alert.sh`). A normal run takes one to two.
+- **"The check that starts it stopped"**: `sffl kickoffs --due` crashed, so nobody knows
+  whether a game-day digest was due. The next of the day's three times checks again.
+
+How it works: `sffl alert --outcome FILE` writes `sent` or `not sent` once the digest was offered
+to every channel, because exit 1 can't tell a digest that reports a problem from a crash. No
+file and a failed exit means `ops/digest_failed.sh` runs, once a run, before the collection.
+It sends through `sffl.last_resort`, which loads none of the digest's code, and when that fails
+through the Jarvis command alone. Each has a time limit. **Don't run `digest_failed.sh` to try it
+out: it sends a real alert.** A dry run and a job stopped by a signal send nothing.
+
 ## "The alert says CAPTURE FAILED / session expired"
 
 The stored CBS browser session has gone stale - this is expected to happen every few
@@ -335,7 +367,11 @@ the login command only when CBS answered with its sign-in page.
 **`the browser could not read CBS`** is any other browser error: the network is down, or
 another Chrome has `data/browser-profile` open. Playwright's own words follow in brackets
 (`net::ERR_INTERNET_DISCONNECTED`). Until 2026-12-23 this ended the run in a traceback with
-no digest.
+no digest. Since 2026-12-31 a network error is tried once more after five seconds, and an error
+that came of CBS sending the browser to its sign-in page is reported as the sign-out it is.
+
+**`reading CBS stopped on an error nobody foresaw`**: most likely the program that drives the
+browser crashed. The traceback is in the `.err`; the next run starts a new one.
 
 **A navigation timeout is a different failure.** The message reads `timed out navigating
 to <url> after 90000ms x 2 attempt(s)`: CBS was slow, unreachable, or stuck on an

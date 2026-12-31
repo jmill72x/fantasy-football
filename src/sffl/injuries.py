@@ -191,9 +191,9 @@ def source_notes_from(raw, espn_later=None):
     """Digest lines from the direct fetcher's `meta`, each ready to print.
 
     `sffl injuries-fetch` records each source's outcome under `meta.sources`.
-    A source that failed, was skipped or is switched off (ESPN after a block)
-    gets a "!! ... unavailable this run" line rather than reading as a quiet
-    week, and the Sleeper statuses' age is always said (with "!!" past a day),
+    A source that failed or is switched off (ESPN after a block) gets a
+    "!! ... unavailable this run" line rather than reading as a quiet week, one
+    skipped for its own limit a plain line, and the Sleeper statuses' age is always said (with "!!" past a day),
     since a cached copy can be the previous good one. StatsDeck's files have no
     `meta`, so this returns [] for them.
 
@@ -206,7 +206,12 @@ def source_notes_from(raw, espn_later=None):
         return []
     notes = []
     for name, info in sorted(sources.items()):
-        if isinstance(info, dict) and not info.get("ok", True):
+        if isinstance(info, dict) and info.get("skipped"):
+            # A game day's second digest: the 12-hour limit, not a failure.
+            notes.append("%s not read again: its limit is once in 12 hours. "
+                         "An earlier digest may have its news."
+                         % {"espn": "ESPN"}.get(name, name))
+        elif isinstance(info, dict) and not info.get("ok", True):
             error = info.get("error")
             error = " ".join(error.split())[:300] if isinstance(error, str) else ""
             notes.append("!! %s unavailable this run: %s"

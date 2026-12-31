@@ -94,8 +94,22 @@ run_stamp() {
     echo "$line"
     echo "$line" >&2
 }
+# THE LAST RESORT (2026-12-31, board 4e4ff354). `sffl alert` makes a digest of
+# every failure it foresees. Any other end, before or during the alert (a
+# crash, a hang stopped at its limit, an abort of this script), used to leave
+# Jeff with nothing but an old digest. DIGEST is "due" from the moment a live
+# run owes him one until it was sent or said to have failed, so he gets this at
+# most once a run. A stop by a signal (a restart, someone stopping the job)
+# sends nothing: launchd gives it 20 s in all.
+DIGEST=""
+digest_failed() {
+    DIGEST=""
+    run_child /bin/bash ops/digest_failed.sh "$KIND" "$1" "${SFFL_GAME_DAY:-}" \
+        || echo "WARN: the failure alert may not have gone out (exit $?)" >&2
+}
 on_exit() {
     local rc=$?
+    if [ "$DIGEST" = "due" ]; then digest_failed crashed; fi
     run_stamp "finished, exit $rc"
     exit "$rc"
 }
@@ -182,6 +196,7 @@ esac
 # second, so it stays in the foreground, like the week computation.
 "$PY" -I ops/run_module.py sffl.cli rest --job "$KIND" $DRY_RUN_FLAG
 if [ $? -eq 10 ]; then exit 0; fi
+if [ -z "$DRY_RUN_FLAG" ]; then DIGEST="due"; fi
 
 # THE INJURY FEED. Since the StatsDeck switch the alert's injuries come from
 # `sffl injuries-fetch` (nflverse, Sleeper and ESPN's public feed; see
@@ -276,9 +291,11 @@ INJ="data/captures/injuries-${KIND}.json"
 # StatsDeck-shaped file at the switch, which `injuries-fetch` would refuse to
 # replace (it only replaces its own earlier output).
 rm -f "$INJ" "$INJ.tmp"
-if [ "$INJURY_FEED" = "statsdeck" ]; then
-    run_child ops/fetch_injuries.sh "$INJ" || echo "WARN: injury fetch failed; continuing" >&2
-else
+fetch_injuries() {
+    if [ "$INJURY_FEED" = "statsdeck" ]; then
+        run_child ops/fetch_injuries.sh "$INJ" || echo "WARN: injury fetch failed; continuing" >&2
+        return
+    fi
     # A dry run fetches as `--kind manual`: it never reads or writes the
     # scheduled change state, caches on its own, and leaves ESPN out (its
     # one call per 12 hours is the scheduled runs').
@@ -303,34 +320,95 @@ else
             echo "WARN: injury fetch failed (exit $FETCH_RC); continuing" >&2
         fi
     fi
-fi
+}
+fetch_injuries
 
 # --team-url and --projections-url are NOT passed here: `sffl alert`
 # defaults --team-url to bare /teams (CBS resolves it to whoever is
 # logged in) and builds --projections-url from --week itself. Passing
 # either here would duplicate URL construction that already lives in
 # src/sffl/cli.py, with the two copies free to drift apart.
-run_child "$PY" -I ops/run_module.py sffl.cli alert \
-  --kind "$KIND" \
-  --week "$WEEK" \
-  --week1 "$WEEK1" \
-  --curves calibration/2025.yaml \
-  --injuries "$INJ" \
-  $CBS_DESIGNATIONS_FLAG \
-  $GAME_DAY_FLAG \
-  $DRY_RUN_FLAG
-  # ^ deliberately unquoted (all three flags): each is either "" (contributes zero
-  # words - the empty-string default case) or fixed words set above
-  # (no glob chars, split only where meant), so this is safe. Do
-  # not "fix" this by quoting it - quoting would pass a single empty-string
-  # argument to argparse on the no-flag path instead of omitting the flag.
-ALERT_RC=$?
-# Every failed alert leaves a line in the .err file, whatever its cause: Sunday
-# 2026-12-20 showed only "finished, exit 1". `sffl alert` names the problem in
-# its own ERROR line just above; a crash or a kill leaves only this one.
-if [ "$ALERT_RC" -ne 0 ]; then
-    echo "ERROR: the alert failed (exit $ALERT_RC); the reason is in the line above, or in logs/$LOG_NAME.log" >&2
+#
+# THE ALERT'S TIME LIMIT (2026-12-31, board 4e4ff354), by the fetch's alarm. A
+# run takes one to two minutes. The worst that is still working is every page
+# timing out twice (90 s each, src/sffl/capture.py) and then the sends: under
+# 20 minutes for the usual five pages, 30 with Tuesday's four more for trades.
+# Kickoff is at least 45 minutes after any digest starts.
+if [ "$KIND" = "tuesday" ]; then ALERT_LIMIT_S=1800; else ALERT_LIMIT_S=1200; fi
+ALERT_TIMEOUT_S="${SFFL_ALERT_TIMEOUT_S:-$ALERT_LIMIT_S}"
+
+# What the alert says became of its digest: "sent", "not sent" (no channel took
+# it), or no file at all (it never got that far). The exit code can't tell a
+# digest that reports a problem from a crash: both are 1.
+OUTCOME="data/captures/alert-${KIND}.outcome"
+SAID=""
+send_digest() {
+    SAID=""
+    rm -f "$OUTCOME"
+    run_child /usr/bin/perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!\n"' \
+      "$ALERT_TIMEOUT_S" \
+      "$PY" -I ops/run_module.py sffl.cli alert \
+      --kind "$KIND" \
+      --week "$WEEK" \
+      --week1 "$WEEK1" \
+      --curves calibration/2025.yaml \
+      --injuries "$INJ" \
+      --outcome "$OUTCOME" \
+      $CBS_DESIGNATIONS_FLAG \
+      $GAME_DAY_FLAG \
+      $DRY_RUN_FLAG
+      # ^ deliberately unquoted (all three flags): each is either "" (contributes zero
+      # words - the empty-string default case) or fixed words set above
+      # (no glob chars, split only where meant), so this is safe. Do
+      # not "fix" this by quoting it - quoting would pass a single empty-string
+      # argument to argparse on the no-flag path instead of omitting the flag.
+    ALERT_RC=$?
+    if [ -f "$OUTCOME" ]; then read -r SAID < "$OUTCOME"; fi
+    # Every failed alert leaves a line in the .err file, whatever its cause: Sunday
+    # 2026-12-20 showed only "finished, exit 1". `sffl alert` names the problem in
+    # its own ERROR line just above; a crash or a kill leaves only this one.
+    if [ "$ALERT_RC" -ne 0 ]; then
+        echo "ERROR: the alert failed (exit $ALERT_RC); the reason is in the line above, or in logs/$LOG_NAME.log" >&2
+    fi
+}
+send_digest
+
+# A DIGEST THAT COULD NOT LEAVE THE MINI IS MADE AGAIN: no channel took it, so
+# the internet was most likely down, and then CBS could not be read either. A
+# new one rather than the old text, which would be out of date. The injury file
+# is fetched again only when there is none: a second fetch would find nothing
+# new since the first. No try starts more than 30 minutes into the run, and
+# only this case is tried again: a crash would only crash later. The second
+# "started" line dates the new digest for `sffl season-page`.
+RESEND_WAITS="${SFFL_RESEND_WAITS_S:-300 300 600}"
+while [ "$SAID" = "not sent" ] && [ -n "$RESEND_WAITS" ]; do
+    WAIT_S="${RESEND_WAITS%% *}"
+    RESEND_WAITS="${RESEND_WAITS#"$WAIT_S"}"
+    RESEND_WAITS="${RESEND_WAITS# }"
+    if [ $(($(date +%s) - RUN_START + WAIT_S)) -gt 1800 ]; then break; fi
+    echo "WARN: the digest could not leave the mini; making a new one in ${WAIT_S}s" >&2
+    run_child sleep "$WAIT_S"
+    run_stamp started
+    if [ ! -f "$INJ" ]; then fetch_injuries; fi
+    send_digest
+done
+
+if [ "$DIGEST" = "due" ]; then
+    if [ "$SAID" = "sent" ] || [ "$ALERT_RC" -eq 0 ]; then
+        DIGEST=""
+    elif [ "$SAID" = "not sent" ]; then
+        DIGEST=""       # the same channels would refuse a failure alert too
+        echo "ERROR: the digest never left the mini; its text is in logs/$LOG_NAME.log" >&2
+    elif [ "$ALERT_RC" -eq 142 ]; then
+        echo "ERROR: the alert was stopped after ${ALERT_TIMEOUT_S}s" >&2
+        digest_failed hung
+    else
+        digest_failed crashed
+    fi
 fi
+# Playwright's driver closes Chrome when the alert is killed, by force after
+# 30 s; collect needs the same browser profile.
+if [ "$ALERT_RC" -eq 142 ]; then run_child sleep "${SFFL_ALERT_GRACE_S:-35}"; fi
 
 # WEEKLY DATA COLLECTION - after the digest has gone out, so it can never stop
 # or delay it, and never on a dry run (a rehearsal's captures are not a

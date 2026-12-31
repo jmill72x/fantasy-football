@@ -2989,6 +2989,25 @@ def _roster_locks(locks, roster_rows, starter_rows, resolved):
                            problem=locks.problem)
 
 
+# What `sffl alert --outcome FILE` leaves for ops/run_alert.sh. The exit code
+# can't say it: a digest that says "CAPTURE FAILED" exits 1, and so does a
+# crash. No file at all means the run never got as far as sending.
+OUTCOME_SENT = "sent"
+OUTCOME_NOT_SENT = "not sent"
+
+
+def _write_outcome(path, word):
+    """Never raises: the digest matters more than the note about it."""
+    if not path:
+        return
+    try:
+        with open(path, "w") as fh:
+            fh.write(word + "\n")
+    except OSError as exc:
+        print("WARN: the outcome could not be written (%s)"
+              % type(exc).__name__, file=sys.stderr)
+
+
 def _cmd_alert(args):
     """Capture, score, and push one digest. The launchd entry point.
 
@@ -3035,6 +3054,11 @@ def _cmd_alert(args):
     from sffl import gameday
     from sffl import outside
     from sffl import season as season_mod
+
+    # An earlier run's answer must never pass for this one's.
+    outcome = None if args.dry_run else getattr(args, "outcome", None)
+    if outcome and os.path.exists(outcome):
+        os.remove(outcome)
 
     lg = load_league(args.league)
     # SEASON-BOUND VALUES (2026-10-21): the league profile, and the week-1
@@ -4134,7 +4158,10 @@ def _cmd_alert(args):
                   starters_set=starters_set),
         title, body, actions=actions, dry_run=args.dry_run,
         severity=alert_severity(args.kind, starters_out,
-                                unchecked=starters_unchecked))
+                                unchecked=starters_unchecked),
+        on_sent=lambda: _write_outcome(outcome, OUTCOME_SENT))
+    if outcome and not os.path.exists(outcome):
+        _write_outcome(outcome, OUTCOME_NOT_SENT)
 
     # ONE PLAIN LINE ON STDERR saying what was wrong (2026-12-23). The digest
     # says it at length, but on stdout; on Sunday 12-20 the job's .err file
@@ -4363,12 +4390,12 @@ def _cmd_kickoffs(args):
         print("  %s %s  %d player%s"
               % (gameday.DAY_NAMES[game.weekday][:3],
                  game.time.strftime("%H:%M"), n, "" if n == 1 else "s"))
-    extra = gameday.extra_digest(games, now.weekday())
-    if extra is None:
+    extras = gameday.extra_digests(games, now.weekday())
+    if not extras:
         print("No extra digest today.")
-    else:
+    for slot, kickoff in extras:
         print("Extra digest today at %s, for the %s kickoff."
-              % tuple(t.strftime("%H:%M") for t in extra))
+              % (slot.strftime("%H:%M"), kickoff.strftime("%H:%M")))
     return 10 if args.due and gameday.is_due(games, now) else 0
 
 
@@ -5263,6 +5290,9 @@ def main(argv=None):
                      help="head the digest as this day's own, for a holiday or "
                           "Saturday game (with --kind sunday; "
                           "ops/run_alert.sh passes it from SFFL_GAME_DAY)")
+    alr.add_argument("--outcome", default=None, metavar="FILE",
+                     help="write \"sent\" or \"not sent\" here once the digest "
+                          "was offered to every channel; never on a dry run")
     alr.set_defaults(func=_cmd_alert)
 
     chk = sub.add_parser(

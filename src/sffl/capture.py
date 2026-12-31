@@ -25,6 +25,8 @@ a shorter string.
 import contextlib
 import os
 import re
+import sys
+import traceback
 
 # What CBS serves instead of the page when the session has expired. Verified
 # 2026-08-29: an unauthenticated GET of the league 302s to cbssports.com/login.
@@ -89,6 +91,7 @@ _NAV_TIMEOUT_MS = 90000
 # rest-of-season pages times unbounded retries is how a background job turns
 # into a hung one.
 _NAV_RETRIES = 1
+_NET_WAIT_MS = 5000
 
 
 # Pulls, per `<tr>`, the row's own rendered text (`tr.innerText`, the exact
@@ -337,17 +340,31 @@ def _browser_errors():
     and until 2026-12-23 that ended `sffl alert` in a traceback with no digest
     at all. Its first line only (the rest is a call log), less any query
     string.
+
+    Anything else that breaks in here is one too (2026-12-31): when
+    Playwright's helper process dies it raises a bare `Exception` ("Connection
+    closed while reading from the driver"), which ended the run the same way.
+    The digest then says so and the traceback goes to the `.err`; the error's
+    own words stay out of the digest, since nobody knows what they quote.
     """
     from playwright.sync_api import Error as PlaywrightError
 
     try:
         yield
+    except CaptureError:
+        raise
     except PlaywrightError as exc:
         words = (str(exc).strip().splitlines() or [""])[0]
         raise CaptureError(
             "the browser could not read CBS. The network may be down, or "
             "another Chrome may be using the stored CBS login. (%s)"
             % re.sub(r"\?\S*", "", words)[:200]) from exc
+    except Exception as exc:
+        # Less every query string, as above.
+        print(re.sub(r"\?\S*", "", traceback.format_exc()), file=sys.stderr)
+        raise CaptureError(
+            "reading CBS stopped on an error nobody foresaw, such as the "
+            "browser's helper crashing. The job's log has it.") from exc
 
 
 def _is_session_expired(title, url):
@@ -357,6 +374,39 @@ def _is_session_expired(title, url):
     when a redirect to the CBS login page has occurred.
     """
     return SESSION_EXPIRED_TITLE in title or "/login" in url
+
+
+def _session_expired(url):
+    """The error for a page that is CBS's sign-in page. `url` has no query: a
+    sign-in address can carry a token there."""
+    return SessionExpired(
+        "%s returned the CBS sign-in page, so the stored browser profile "
+        "is no longer logged in. Nothing was saved - a login page parses "
+        "to an EMPTY roster, which would read downstream as 'Jeff rosters "
+        "nobody' rather than as a failure. Re-run "
+        "`./.venv/bin/python ops/cbs_login.py` to log in again." % url)
+
+
+# Playwright's words when CBS moves the browser on while a page still loads.
+_MOVED_ON = re.compile(r'another navigation to "([^"?]*)')
+
+
+def _sent_to_sign_in(page, exc):
+    """The sign-in address (no query) when a browser error came of CBS sending
+    the browser there, else None.
+
+    A signed-out page can move on while it is still being read, and Playwright
+    then reports a timeout, an interrupted navigation or a destroyed page, not
+    a sign-out. Where the browser is now (known without asking it) or was being
+    sent tells the two apart. With the network down it is neither.
+    """
+    moved = _MOVED_ON.search(str(exc))
+    for url in (getattr(page, "url", None) or "",
+                moved.group(1) if moved else ""):
+        url = url.split("?", 1)[0]
+        if _is_session_expired("", url):
+            return url
+    return None
 
 
 def launch_profile(pw, profile_dir, headless, timeout_ms=None):
@@ -415,12 +465,7 @@ def check_page_text(text, url, title=""):
     # address can carry a token after its "?".
     url = url.split("?", 1)[0]
     if expired:
-        raise SessionExpired(
-            "%s returned the CBS sign-in page, so the stored browser profile "
-            "is no longer logged in. Nothing was saved - a login page parses "
-            "to an EMPTY roster, which would read downstream as 'Jeff rosters "
-            "nobody' rather than as a failure. Re-run "
-            "`./.venv/bin/python ops/cbs_login.py` to log in again." % url)
+        raise _session_expired(url)
     if not text.strip():
         raise CaptureError("%s returned an empty page - nothing saved" % url)
     if len(text) < _MIN_PLAUSIBLE_CHARS:
@@ -433,21 +478,28 @@ def check_page_text(text, url, title=""):
 
 
 def _goto_with_retry(page, url, timeout_ms):
-    """`page.goto`, retried once on timeout. Raises the LAST timeout.
+    """`page.goto`, retried once on a timeout or a network error. Raises the
+    LAST one.
 
     Separate from `capture` so the retry policy is one readable thing rather
     than control flow threaded through the capture loop. See `_NAV_RETRIES`.
+    A network error (`net::ERR_...`) fails at once, so its retry waits
+    `_NET_WAIT_MS` first: a dropped connection gets a moment to come back.
     """
+    from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-    last = None
     for attempt in range(_NAV_RETRIES + 1):
         try:
             page.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
             return
-        except PlaywrightTimeoutError as exc:
-            last = exc
-    raise last
+        except PlaywrightError as exc:
+            timed_out = isinstance(exc, PlaywrightTimeoutError)
+            if (attempt == _NAV_RETRIES or _sent_to_sign_in(page, exc)
+                    or not (timed_out or "net::ERR_" in str(exc))):
+                raise
+            if not timed_out:
+                page.wait_for_timeout(_NET_WAIT_MS)
 
 
 def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
@@ -477,6 +529,7 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
     `_prefix_ids` (see their own tests). Only its browser errors are, with a
     stand-in: every one reaches the caller as a `CaptureError`.
     """
+    from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -493,6 +546,7 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
     with _browser_errors(), sync_playwright() as pw:
         ctx = launch_profile(pw, profile_dir, headless=True,
                              timeout_ms=timeout_ms)
+        page = None
         try:
             page = ctx.new_page()
             for name, url in urls.items():
@@ -504,6 +558,8 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
                 try:
                     _goto_with_retry(page, url, timeout_ms)
                 except PlaywrightTimeoutError as exc:
+                    if _sent_to_sign_in(page, exc):
+                        raise
                     raise CaptureError(
                         "timed out navigating to %s after %dms x %d attempt(s) "
                         "- CBS may be slow, unreachable, or stuck on an "
@@ -526,6 +582,18 @@ def capture(urls, out_dir, profile_dir, timeout_ms=_NAV_TIMEOUT_MS,
                 if icons:
                     _write_icons_sidecar(sidecar, rows, page.url)
                 written[url] = path
+        except PlaywrightError as exc:
+            sign_in = _sent_to_sign_in(page, exc)
+            if sign_in:
+                raise _session_expired(sign_in) from exc
+            raise
         finally:
-            ctx.close()
+            # The pages are read, or the reason they weren't is on its way up:
+            # a browser that won't close must not replace either. Leaving the
+            # `with` ends it all the same.
+            try:
+                ctx.close()
+            except Exception as exc:
+                print("WARN: the browser did not close cleanly (%s)"
+                      % type(exc).__name__, file=sys.stderr)
     return written

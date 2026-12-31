@@ -93,6 +93,9 @@ class _BrokenBrowser(object):
     def goto(self, url, **kw):
         return self._fail("goto")
 
+    def wait_for_timeout(self, ms):
+        pass
+
 
 @pytest.mark.parametrize("at,message,shown", [
     ("goto", "Page.goto: net::ERR_INTERNET_DISCONNECTED at "
@@ -111,6 +114,131 @@ def test_any_browser_error_is_a_capture_error_and_never_a_sign_out(
     assert not isinstance(exc.value, capture.SessionExpired)
     assert str(exc.value).startswith("the browser could not read CBS.")
     assert str(exc.value).endswith(shown)
+
+
+class _Browser(object):
+    """A stand-in whose page does what each test says: `gotos` and `reads`
+    list, in order, an exception to raise or None for success; `moves` is
+    where the browser is after the first goto."""
+
+    def __init__(self, gotos=(), reads=(), moves=None, close=None):
+        self.gotos, self.reads = list(gotos), list(reads)
+        self.moves, self.closing = moves, close
+        self.url, self.waits, self.opened = "about:blank", [], 0
+        self.chromium = self
+
+    def __call__(self):
+        return self
+
+    __enter__ = new_page = __call__
+
+    def __exit__(self, *exc):
+        return False
+
+    def launch_persistent_context(self, profile_dir, **kw):
+        return self
+
+    def goto(self, url, **kw):
+        self.opened += 1
+        self.url = self.moves or url
+        self._next(self.gotos)
+
+    def wait_for_timeout(self, ms):
+        self.waits.append(ms)
+
+    def evaluate(self, *a):
+        self._next(self.reads)
+        return {"full": "x" * 2000, "rows": []}
+
+    def title(self):
+        return "My team"
+
+    def close(self):
+        if self.closing:
+            raise self.closing
+
+    @staticmethod
+    def _next(steps):
+        step = steps.pop(0) if steps else None
+        if step:
+            raise step
+
+
+def _capture(tmp_path, monkeypatch, browser):
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", browser)
+    return capture.capture({"roster": "https://x.test/teams"},
+                           str(tmp_path / "out"), str(tmp_path))
+
+
+def _net(what="CONNECTION_RESET"):
+    from playwright.sync_api import Error
+    return Error("Page.goto: net::ERR_%s at https://x.test/teams" % what)
+
+
+def test_a_network_error_is_tried_once_more_after_a_pause(tmp_path, monkeypatch):
+    browser = _Browser(gotos=[_net()])
+    assert _capture(tmp_path, monkeypatch, browser)
+    assert browser.opened == 2
+    assert browser.waits == [capture._NET_WAIT_MS, capture._SETTLE_WAIT_MS]
+    browser = _Browser(gotos=[_net(), _net(), None])
+    with pytest.raises(capture.CaptureError):
+        _capture(tmp_path, monkeypatch, browser)
+    assert browser.opened == 2
+
+
+def test_no_other_browser_error_is_tried_again(tmp_path, monkeypatch):
+    from playwright.sync_api import Error
+    browser = _Browser(gotos=[Error("Page.goto: Page crashed"), None])
+    with pytest.raises(capture.CaptureError):
+        _capture(tmp_path, monkeypatch, browser)
+    assert browser.opened == 1
+
+
+SIGN_IN = "https://www.cbssports.com/login?xurl=SECRET"
+
+
+@pytest.mark.parametrize("kind,message,moves,opened", [
+    # The page was replaced while its text was being read.
+    ("reads", "Page.evaluate: Execution context was destroyed", SIGN_IN, 1),
+    ("gotos", 'Page.goto: Navigation to "https://x.test/teams" is '
+              'interrupted by another navigation to "%s"' % SIGN_IN, None, 1),
+    ("gotos", "Page.goto: net::ERR_ABORTED", SIGN_IN, 1),
+    ("timeout", "Page.goto: Timeout 90000ms exceeded.", SIGN_IN, 1),
+])
+def test_a_sign_out_that_breaks_the_page_is_still_a_sign_out(
+        tmp_path, monkeypatch, kind, message, moves, opened):
+    from playwright.sync_api import Error, TimeoutError
+    if kind == "timeout":
+        browser = _Browser(gotos=[TimeoutError(message)], moves=moves)
+    else:
+        browser = _Browser(moves=moves, **{kind: [Error(message)]})
+    with pytest.raises(capture.SessionExpired) as exc:
+        _capture(tmp_path, monkeypatch, browser)
+    assert "ops/cbs_login.py" in str(exc.value)
+    assert "SECRET" not in str(exc.value)
+    assert browser.opened == opened
+
+
+@pytest.mark.parametrize("where", ["gotos", "reads"])
+def test_a_dead_browser_helper_is_a_capture_error(tmp_path, monkeypatch,
+                                                  capsys, where):
+    # What Playwright 1.60 raises, seen 2026-12-31 by killing its process.
+    dead = Exception("Page.goto: Connection closed while reading from the "
+                     "driver https://x.test/?token=SECRET")
+    with pytest.raises(capture.CaptureError) as exc:
+        _capture(tmp_path, monkeypatch,
+                 _Browser(close=dead, **{where: [dead]}))
+    assert not isinstance(exc.value, capture.SessionExpired)
+    assert "Connection closed" not in str(exc.value)
+    err = capsys.readouterr().err
+    assert "Connection closed" in err and "SECRET" not in err
+
+
+def test_a_browser_that_will_not_close_hides_nothing(tmp_path, monkeypatch):
+    broken = Exception("Connection closed while reading from the driver")
+    assert _capture(tmp_path, monkeypatch, _Browser(close=broken))
+    with pytest.raises(capture.SessionExpired):
+        _capture(tmp_path, monkeypatch, _Browser(moves=SIGN_IN, close=broken))
 
 
 def test_session_expiry_is_a_capture_error_so_one_handler_catches_both():

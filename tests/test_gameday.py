@@ -67,34 +67,43 @@ def test_the_committed_team_page_has_a_kickoff_per_player_with_a_game():
         re.findall(r"^\w+ \d+:\d\d[ap]m EDT$", text, re.M)) == 13
 
 
-@pytest.mark.parametrize("day,times,slot", [
-    (4, ("Fri 1:00pm", "Fri 4:30pm"), "11:45"),    # Christmas 2026
-    (4, ("Fri 3:00pm",), "11:45"),                 # Black Friday
-    (4, ("Fri 8:15pm",), None),                    # the 16:45 digest is in time
-    (5, ("Sat 4:30pm", "Sat 8:00pm"), "15:15"),
-    (5, ("Sat 8:20pm",), "18:45"),
-    (5, ("Sat 1:00pm",), "11:45"),
-    (3, ("Thurs 12:30pm", "Thurs 8:15pm"), "11:45"),   # Thanksgiving
-    (3, ("Thurs 8:15pm",), None),                  # every week's game
-    (2, ("Wed 1:00pm",), "11:45"),                 # Christmas on a Wednesday
-    (6, ("Sun 9:30am",), None),                    # out of scope, see gameday
-    (0, ("Mon 5:00pm",), None),
-    (5, ("Fri 1:00pm",), None),                    # nothing on this day
-    (5, ("Sat 12:00pm",), None),                   # no slot leaves 45 minutes
+@pytest.mark.parametrize("day,times,slots", [
+    # Christmas 2026: one for each window, the second since 12-31.
+    (4, ("Fri 1:00pm", "Fri 4:30pm"), ["11:45 13:00", "15:15 16:30"]),
+    (4, ("Fri 3:00pm",), ["11:45 15:00"]),         # Black Friday
+    (4, ("Fri 8:15pm",), []),                      # the 16:45 digest is in time
+    (4, ("Fri 8:15pm", "Fri 4:30pm"), ["15:15 16:30"]),
+    # Week 17 of 2026.
+    (5, ("Sat 4:30pm", "Sat 8:00pm", "Sat 8:00pm"),
+     ["15:15 16:30", "18:45 20:00"]),
+    (5, ("Sat 1:00pm", "Sat 4:30pm", "Sat 8:15pm"),
+     ["11:45 13:00", "15:15 16:30", "18:45 20:15"]),
+    (5, ("Sat 4:25pm", "Sat 4:05pm"), ["15:15 16:05"]),    # one window
+    (5, ("Sat 8:20pm",), ["18:45 20:20"]),
+    (5, ("Sat 1:00pm",), ["11:45 13:00"]),
+    (3, ("Thurs 12:30pm", "Thurs 4:30pm", "Thurs 8:15pm"),  # Thanksgiving
+     ["11:45 12:30", "15:15 16:30", "18:45 20:15"]),
+    (3, ("Thurs 8:15pm",), []),                    # every week's game
+    (2, ("Wed 1:00pm",), ["11:45 13:00"]),         # Christmas on a Wednesday
+    (6, ("Sun 9:30am",), []),                      # out of scope, see gameday
+    (0, ("Mon 5:00pm",), []),
+    (5, ("Fri 1:00pm",), []),                      # nothing on this day
+    (5, ("Sat 12:00pm",), []),                     # no slot leaves 45 minutes
+    (5, ("Sat 12:00pm", "Sat 4:30pm"), ["15:15 16:30"]),
 ])
-def test_which_days_get_an_extra_digest_and_when(day, times, slot):
-    extra = gameday.extra_digest(_games(*times), day)
-    assert (extra and extra[0]) == (_t(slot) if slot else None)
+def test_which_days_get_extra_digests_and_when(day, times, slots):
+    assert [" ".join(t.strftime("%H:%M") for t in extra) for extra
+            in gameday.extra_digests(_games(*times), day)] == slots
 
 
-def test_the_extra_digest_is_due_at_exactly_one_of_the_days_looks():
+def test_an_extra_digest_is_due_only_at_a_look_with_a_window():
     games = _games(*CHRISTMAS)
 
     def due(day):
         at = [datetime.datetime.combine(day, s) for s in gameday.SLOTS]
         return [t.strftime("%H:%M") for t in at if gameday.is_due(games, t)]
 
-    assert due(datetime.date(2026, 12, 25)) == ["11:45"]
+    assert due(datetime.date(2026, 12, 25)) == ["11:45", "15:15"]
     assert due(datetime.date(2026, 12, 26)) == ["15:15"]
     assert due(datetime.date(2026, 12, 24)) == []
     friday = datetime.date(2026, 12, 25)
@@ -114,6 +123,8 @@ def test_a_page_counts_only_once_it_shows_this_week():
 
 @pytest.mark.parametrize("now,games,expected", [
     ("2026-12-25 09:00", CHRISTMAS, "today at 11:45 AM"),
+    ("2026-12-25 11:46", CHRISTMAS, "today at 3:15 PM"),
+    ("2026-12-25 15:16", CHRISTMAS, "today at 4:45 PM"),
     ("2026-12-25 09:00", (), "today at 4:45 PM"),
     ("2026-12-26 09:00", CHRISTMAS, "today at 3:15 PM"),
     ("2026-12-27 09:00", CHRISTMAS, "today at 11:45 AM"),
@@ -273,8 +284,11 @@ def test_kickoffs_on_christmas(tmp_path, capsys):
         "  Sat 16:30  1 player\n"
         "  Sun 13:00  2 players\n"
         "  Mon 20:15  1 player\n"
-        "Extra digest today at 11:45, for the 13:00 kickoff.\n")
+        "Extra digest today at 11:45, for the 13:00 kickoff.\n"
+        "Extra digest today at 15:15, for the 16:30 kickoff.\n")
     rc, _out = _kickoffs(tmp_path, capsys, "2026-12-25T15:15", "--due")
+    assert rc == 10
+    rc, _out = _kickoffs(tmp_path, capsys, "2026-12-25T18:45", "--due")
     assert rc == 0
     rc, _out = _kickoffs(tmp_path, capsys, "2026-12-25T11:45")
     assert rc == 0                          # asking is not starting

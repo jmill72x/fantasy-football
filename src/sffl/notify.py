@@ -51,6 +51,7 @@ LEAGUE_URL_PREFIX = (
 
 NTFY_URL = "https://ntfy.sh/%s"
 KEYCHAIN_ACCOUNT = "sffl-alert-ntfy-topic"
+KEYCHAIN_TIMEOUT_S = 30
 
 # What ntfy itself accepts in a topic name. Anything else either breaks the
 # request (a space) or - worse - silently retargets it (a `/`, `?`, `#`, or
@@ -90,7 +91,15 @@ def topic_from_keychain(account=KEYCHAIN_ACCOUNT):
         proc = subprocess.Popen(
             ["security", "find-generic-password", "-a", account, "-w"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        out, err = proc.communicate()
+        try:
+            out, err = proc.communicate(timeout=KEYCHAIN_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            # The one step of a delivery that had no limit of its own. `from
+            # None`: the exception carries what `security` had printed.
+            proc.kill()
+            raise RuntimeError(
+                "the Keychain gave no answer in %d s, so ntfy has no topic to "
+                "send to" % KEYCHAIN_TIMEOUT_S) from None
     except OSError as exc:
         raise RuntimeError(
             "could not run `security` to read the Keychain: %s. It ships "
@@ -308,7 +317,9 @@ JOB_ALERT_TIMEOUT_S = 120
 # `discord_done`: the command dealt with #john-madden, so posting there again
 # would only double it. `problem`: why the command, or its Discord post,
 # failed, or None. "Send your ntfy" on its own is an answer, not a problem.
-JobAlert = collections.namedtuple("JobAlert", "told discord_done problem")
+# `left`: Discord or a device took it, so it is off the mini, whatever ntfy does.
+JobAlert = collections.namedtuple("JobAlert", "told discord_done problem left",
+                                  defaults=(False,))
 
 # The JSON line's `discord` values that mean the command got as far as the
 # Discord step and settled it. "failed" is one: `discord-post` is the same code,
@@ -402,8 +413,9 @@ def job_alert(kind, title, body, severity="warning", actions=None,
         return JobAlert(False, code == 3,
                         None if code == 3 else "job-alert exited %d" % code)
     if code == 0 and found.get("send_ntfy") is False:
-        return JobAlert(True, True, None)
+        return JobAlert(True, True, None, True)
     discord = found.get("discord")
+    left = discord == "posted" or found.get("reached") is True
     if code == 1 and discord == "off" and found.get("reached") is not True:
         # A push was due and no device took it. Its own line in the log, so
         # the runs that ntfy saved can be counted before ntfy is retired.
@@ -411,14 +423,14 @@ def job_alert(kind, title, body, severity="warning", actions=None,
         print("\n[JarvisOS reached no device]")
     if code == 1 and discord in _DISCORD_SETTLED:
         return JobAlert(False, True, "its Discord post failed"
-                        if discord == "failed" else None)
+                        if discord == "failed" else None, left)
     return JobAlert(False, False, "job-alert exited %d%s" % (
         code, " with no answer" if not found
-        else " but did not say ntfy can stay home" if code == 0 else ""))
+        else " but did not say ntfy can stay home" if code == 0 else ""), left)
 
 
 def deliver(kind, title, body, severity="warning", actions=None,
-            dry_run=False):
+            dry_run=False, on_sent=None):
     """Send one alert to Jeff: JarvisOS first, ntfy unless that worked.
 
     Returns the list of delivery problems, empty when there were none, and
@@ -435,8 +447,13 @@ def deliver(kind, title, body, severity="warning", actions=None,
     would otherwise never show. The command merely asking for the ntfy (the
     everyday answer while Discord is on, and for every critical alert until
     Jeff ends that) is not a problem.
+
+    `on_sent()` is called when a channel takes the alert, at once, so a later
+    channel that hangs can't hide it. Never on a dry run. Not called at all
+    means that the alert did not leave the mini.
     """
     problems = []
+    on_sent = on_sent or (lambda: None)
     try:
         job = job_alert(kind, title, body, severity=severity, actions=actions,
                         dry_run=dry_run)
@@ -447,6 +464,8 @@ def deliver(kind, title, body, severity="warning", actions=None,
     if job.problem:
         print("\n[JOB ALERT FAILED] %s" % job.problem)
         problems.append(job.problem)
+    if (job.told or job.left) and not dry_run:
+        on_sent()
     if job.told:
         print("\n[JarvisOS has it and a device took the push - no ntfy]")
         return problems
@@ -462,6 +481,8 @@ def deliver(kind, title, body, severity="warning", actions=None,
     try:
         sent = send(topic_from_keychain(), title, body, dry_run=dry_run,
                     actions=actions)
+        if sent:
+            on_sent()
         print("\n[%s]" % ("sent" if sent else "dry run - nothing sent"))
     except (RuntimeError, ValueError, OSError,
             http.client.HTTPException) as exc:
@@ -472,6 +493,8 @@ def deliver(kind, title, body, severity="warning", actions=None,
         return problems
     try:
         sent = send_discord(title, body, dry_run=dry_run, actions=actions)
+        if sent:
+            on_sent()
         print("\n[%s]" % ("discord sent" if sent
                           else "discord dry run - nothing sent"))
     except (RuntimeError, ValueError, OSError) as exc:
