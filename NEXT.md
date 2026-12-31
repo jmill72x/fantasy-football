@@ -36,10 +36,10 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
 
-## A DIGEST THAT FAILS SAYS SO, AND ONE PER KICKOFF WINDOW 2026-12-31: built on `john/digest-safety-1231` (board 4e4ff354)
+## A DIGEST THAT FAILS SAYS SO, AND ONE PER KICKOFF WINDOW 2026-12-31: in main (2d54c7e) (board 4e4ff354)
 
-It sits on `john/ruled-out-1230`. How it works: the runbook, "The alert says the digest failed"
-and "When one is due". No plist changed, so nothing needs an install.
+How it works: `docs/operations/in-season-alerting.md`, "The alert says the digest failed" and
+"When one is due". No plist changed, so nothing needs an install.
 
 - **The last resort.** A crash, a hang or a dying script used to leave Jeff with an old digest
   and no word. Now one short alert goes out, once a run (`ops/digest_failed.sh`,
@@ -60,7 +60,7 @@ and "When one is due". No plist changed, so nothing needs an install.
   shows as old. (5) A day's second digest is not archived.
 - **Not checked live:** no real crash, hang or outage, and no second digest on one day.
 
-## PLAYERS WHO WON'T PLAY 2026-12-31: built on `john/ruled-out-1230` (boards ec25415e, a9eef65f)
+## PLAYERS WHO WON'T PLAY 2026-12-31: in main (11d28f8) (boards ec25415e, a9eef65f)
 
 Nobody CBS has out, and nobody on a bye, is a start in the digest, `sffl week` or `sffl lineup`,
 whatever he still projects. How each one treats him: the runbook, "Players who won't play".
@@ -213,7 +213,7 @@ No plist changed, so nothing needs an install.
   price of the earlier copies of the same results.
 - `job-alert` shows a sweep as "Fantasy season's last numbers" (its own title since 2026-12-24).
 
-## THE SEASON ON ONE PAGE 2026-12-28: in main (1352b62); third review's six lows fixed on `john/season-page-lows-1228` (board 75eacfb5)
+## THE SEASON ON ONE PAGE 2026-12-28: in main (1352b62, a2984fe) (board 75eacfb5)
 
 `sffl season-page` (`src/sffl/season_page.py`) writes Jeff's season into a private Markdown
 file from what is already stored. The step for 2027-01-06 is in the runbook's "End of season".
@@ -241,7 +241,9 @@ The page holds league results: it stays out of this repo, and so do its figures.
   left a slot open in a week Jeff gave (`unclear`). Neither can read "your lineup was the
   digest's".
 - **The digest logs:** a first copy was made in the private data repo on 2026-12-28; the last
-  one is due on 2027-01-06, right after the page (runbook, "End of season").
+  one is due on 2027-01-06, right after the page, and pushed before Friday 01-08 16:45. Four
+  blocks, one paste each (runbook, "Last copy of the digest logs"), tried on stand-in folders
+  2026-12-31, not yet on the real ones.
 - **`--out` refuses any folder in a git repo** except a `data/weekly/` that git ignores
   there, for `gamelogs` too. When git can't answer it refuses, and says so.
 - **The early digests carry no date** (before 10-20). `UNDATED` holds their weeks, found by

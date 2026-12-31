@@ -180,6 +180,7 @@ declined). Archive it anyway if you pull it.
 ### 5. Ingest check
 
 ```bash
+cd ~/Projects/fantasy-football &&
 PYTHONPATH=src ./.venv/bin/python -m sffl.cli ingest --source sources/draftsharks.yaml \
   --file "data/extracts/Draft Sharks/2027/<file>" --year 2027
 ```
@@ -216,6 +217,7 @@ fit on 2026 prices against 2027 projections: the season guard refuses it, and it
 mistake that produced the phantom +$13.2 bias.
 
 ```bash
+cd ~/Projects/fantasy-football &&
 PYTHONPATH=src ./.venv/bin/python -m sffl.cli render \
   --source sources/draftsharks.yaml \
   --file "data/extracts/Draft Sharks/2027/<file>" --year 2027 \
@@ -298,6 +300,7 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
    one clean out-of-sample test of last year's model, and step 4 spends it:
 
    ```bash
+   cd ~/Projects/fantasy-football &&
    PYTHONPATH=src ./.venv/bin/python -m sffl.cli score-auction \
      --source sources/draftsharks.yaml \
      --file "data/extracts/Draft Sharks/2027/<the board's file>" --year 2027 \
@@ -325,6 +328,7 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
    the auction was scored against, written with `value --market <that model> --out`:
 
    ```bash
+   cd ~/Projects/fantasy-football &&
    PYTHONPATH=src ./.venv/bin/python -m sffl.cli rb-flex-test \
      --board <board.csv> --prices data/league/auction-rosters-2026.csv \
      --tqb-starters identity/tqb-2026-starters.yaml --season 2026 \
@@ -343,6 +347,7 @@ Submit by the league's deadline. NEXT.md's 2026 sealed-bid entries hold the reas
 4. Then fit the 2027 model:
 
 ```bash
+cd ~/Projects/fantasy-football &&
 PYTHONPATH=src ./.venv/bin/python -m sffl.cli fit-market \
   --source sources/draftsharks.yaml \
   --file "data/extracts/Draft Sharks/2027/<the board's file>" --year 2027 \
@@ -429,6 +434,7 @@ writes that format from the collected results pages, one CSV per position plus
 `byes.csv` and `weeks.csv` (which unit each week came from: the latest complete one):
 
 ```bash
+cd ~/Projects/fantasy-football &&
 PYTHONPATH=src ./.venv/bin/python -m sffl.cli gamelogs --season 2026 \
   --out data/weekly/2026
 ```
@@ -483,6 +489,7 @@ relies on these alone.
     backup copy could be made or checked`. The `COLLECT FAILED` lines in the log say which, and
     where. To make them by hand, without CBS, until the end of February:
     ```bash
+    cd ~/Projects/fantasy-football &&
     PYTHONPATH=src ./.venv/bin/python -m sffl.cli sweep --check-rc 3 \
       --league leagues/sffl/2026.yaml
     ```
@@ -585,6 +592,7 @@ relies on these alone.
     has finished on any day. Never beside a job: they share one browser profile. It makes the
     same check, and names a refused week as `COLLECT FAILED check`.
     ```bash
+    cd ~/Projects/fantasy-football &&
     PYTHONPATH=src ./.venv/bin/python -m sffl.cli collect --backfill-weeks 1-18 \
       --league leagues/sffl/2026.yaml
     ls ~/Archive/fantasy-football-data/<season>/cbs-weekly/
@@ -600,6 +608,7 @@ relies on these alone.
   2026), once Tuesday's 16:45 job has collected that week's results. From the main
   checkout, because it reads `logs/`:
   ```bash
+  cd ~/Projects/fantasy-football &&
   PYTHONPATH=src ./.venv/bin/python -m sffl.cli season-page \
     --league leagues/sffl/2026.yaml --finish "<where he finished>"
   ```
@@ -628,36 +637,9 @@ relies on these alone.
   - Run it again after sweep 1, for the late stat corrections.
   - For another season, `season_page.UNDATED` needs no entry: every digest is dated now.
 - **Last copy of the digest logs, the same Wednesday, right after the page is made**
-  (2027-01-06 for 2026). They are the only record of the lineups in weeks 1 to 5. They go
-  into the private data repo, in a new folder with the day's date, never over an earlier
-  snapshot (`mkdir` stops there):
-  ```bash
-  cd ~/Projects/fantasy-football && DATA=~/Projects/fantasy-football-data
-  SNAP=2026/sffl/snapshot-2027-01-06
-  mkdir -p "$DATA/2026/sffl" && mkdir "$DATA/$SNAP" && mkdir "$DATA/$SNAP/logs" &&
-  cp logs/{alert-tuesday,alert-friday,alert-sunday,gameday}.{log,err} "$DATA/$SNAP/logs/" &&
-  for f in "$DATA/$SNAP"/logs/*; do cmp "logs/$(basename "$f")" "$f"; done
-  ```
-  If that printed nothing, all eight files are there and the same. Then add them to the
-  manifest, sorted by path, and check it. This block stands alone, so any terminal will do:
-  ```bash
-  cd ~/Projects/fantasy-football-data && SNAP=2026/sffl/snapshot-2027-01-06 &&
-  shasum -a 256 ./$SNAP/logs/* >> MANIFEST.sha256 &&
-  LC_ALL=C sort -k 2 -o MANIFEST.sha256 MANIFEST.sha256 &&
-  grep -c "$SNAP/logs/" MANIFEST.sha256
-  shasum -a 256 -c MANIFEST.sha256 | grep -v ': OK$'
-  ```
-  - The count must be 8, and nothing else may print. A count of 16 means the block ran
-    twice.
-  - Make the page again from the copy, with the same `--finish`, `--logs` on the new folder
-    and `--out` on a scratch folder. `cmp` must find it the same as the first page (made on
-    the same day, because the page prints its date).
-  - Stage the folder and the manifest by name and scan what is staged for secrets. Then
-    commit and push, with Jeff's OK, **before the next collect job (Friday 16:45)**: that job
-    refuses to commit while the manifest holds lines it didn't write
-    (`docs/operations/in-season-alerting.md`, `COLLECT FAILED commit`).
+  (2027-01-06 for 2026): the next section.
 - Decide on the curves (step 6) and the RB/FLEX test (step 12) while the data is fresh.
-- Nothing to switch off: all five jobs rest by themselves (the next section), the 09:00
+- Nothing to switch off: all five jobs rest by themselves (the section with that name), the 09:00
   sign-in check (`com.sffl.cbs-login`) and the game-day digest (`com.sffl.gameday`) included.
   **Look once that those two do,** because they run every day and four days a week:
   - `tail -3 logs/gameday.log` on or after Wed 2027-01-06 says `the gameday job rests until
@@ -666,6 +648,92 @@ relies on these alone.
     after the last sweep is done (2027-01-21 at the earliest), and on 2027-02-01 at the latest.
   - If one still works after that, its `.err` says why (`WARN: can't tell whether the login job
     rests`): mend the dates in the league profile. Nothing has to be unloaded.
+
+### Last copy of the digest logs
+
+The digest logs are the only record of the lineups in weeks 1 to 5, and of a day's second
+game-day digest, and git ignores them here. On the Wednesday after the last STRIPES week they
+go into the private data repo, in a new folder with the day's date, never over an earlier one.
+
+Four blocks. Paste one, read its last line, and go on only if it says `GOOD`. `STOP` says what
+is wrong, and means that the block changed nothing unless the line says otherwise. Each block
+goes to the right folder by itself, so any terminal will do.
+
+- **When:** after Tuesday's 16:45 job, but not at 11:45, 15:15 or 18:45, when the game-day job
+  writes to its log. Push **before Friday's 16:45 collect job**, which refuses to commit while
+  the manifest holds lines it didn't write (`docs/operations/in-season-alerting.md`,
+  `COLLECT FAILED commit`). The folder keeps its name if this is done on Thursday.
+- **Block 1 waits for Tuesday's last run,** because every other digest of the week comes
+  before it. That run can take longer than usual: a digest that can't leave the mini is made
+  again for 20 minutes.
+- **If Tuesday's job never ran or was killed,** block 1 keeps saying `STOP: too early`. Don't
+  run `run_alert.sh tuesday` late: from Wednesday it takes the next week's results. Take the
+  missing week by hand (`collect --results-week 17`, "End of season"), make the page again, and
+  in block 1's second check put the date of the last Tuesday run that finished.
+- **The commit needs Jeff's OK,** between blocks 3 and 4.
+- **For another season,** change the dates `2027-01-06` (the day) and `2027-01-05` (the Tuesday
+  before it), the folder `2026` in all four blocks, and the year in block 4's message.
+
+#### Block 1: copy
+
+```bash
+(
+cd ~/Projects/fantasy-football && [ -f logs/alert-tuesday.log ] && [ -d ~/Projects/fantasy-football-data/2026/cbs/weekly ] || { echo "STOP: wrong place. The logs or the private data repo are not on this computer. Run it on the Mac mini."; exit 1; }
+grep -q '^=== run_alert tuesday (live) finished, exit [0-9]* 2027-01-05 ' logs/alert-tuesday.log || { echo "STOP: too early. The Tuesday job of 2027-01-05 has not finished, so week 17 is not all in the logs."; exit 1; }
+[ -e ~/Projects/fantasy-football-data/2026/sffl/snapshot-2027-01-06 ] && { echo "STOP: this ran before. The folder snapshot-2027-01-06 is already there. If that run said GOOD, go on with block 2."; exit 1; }
+mkdir -p ~/Projects/fantasy-football-data/2026/sffl/snapshot-2027-01-06/logs &&
+cp logs/{alert-tuesday,alert-friday,alert-sunday,gameday}.{log,err} ~/Projects/fantasy-football-data/2026/sffl/snapshot-2027-01-06/logs/ &&
+( for f in {alert-tuesday,alert-friday,alert-sunday,gameday}.{log,err}; do cmp "logs/$f" ~/Projects/fantasy-football-data/2026/sffl/snapshot-2027-01-06/logs/"$f" || exit 1; done ) &&
+echo "GOOD: eight logs copied, each the same as the original. Next: block 2." || { echo "STOP: the copy is not complete, or a job wrote to a log meanwhile. Move the new folder snapshot-2027-01-06 to the Trash and run block 1 again."; exit 1; }
+)
+```
+
+#### Block 2: add to the list
+
+```bash
+(
+cd ~/Projects/fantasy-football-data && [ -f MANIFEST.sha256 ] && [ -d 2026/cbs/weekly ] || { echo "STOP: wrong place. The private data repo is not on this computer. Run it on the Mac mini."; exit 1; }
+ls 2026/sffl/snapshot-2027-01-06/logs 2>/dev/null | grep -c . | grep -qx 8 || { echo "STOP: too early. The eight copied logs are not there. Run block 1 first."; exit 1; }
+grep -q '/snapshot-2027-01-06/logs/' MANIFEST.sha256 && { echo "STOP: this ran before. The list already has these logs. Go on with block 3."; exit 1; }
+git diff --quiet HEAD -- MANIFEST.sha256 || { echo "STOP: the list has another change that is not committed. Commit or undo that one first."; exit 1; }
+shasum -a 256 ./2026/sffl/snapshot-2027-01-06/logs/* >> MANIFEST.sha256 &&
+LC_ALL=C sort -k 2 -o MANIFEST.sha256 MANIFEST.sha256 &&
+grep -c '/snapshot-2027-01-06/logs/' MANIFEST.sha256 | grep -qx 8 &&
+shasum -a 256 -c --quiet MANIFEST.sha256 &&
+echo "GOOD: 8 lines added, and every file in the repo matches the list. Next: block 3." || { echo "STOP: the list was changed but is not right. Undo it with: git -C ~/Projects/fantasy-football-data checkout HEAD -- MANIFEST.sha256"; exit 1; }
+)
+```
+
+#### Block 3: stage and look
+
+```bash
+(
+cd ~/Projects/fantasy-football-data && [ -f MANIFEST.sha256 ] && [ -d 2026/cbs/weekly ] || { echo "STOP: wrong place. The private data repo is not on this computer. Run it on the Mac mini."; exit 1; }
+git ls-tree -r --name-only HEAD | grep -q '/snapshot-2027-01-06/logs/' && { echo "STOP: this is committed already. Nothing to stage."; exit 1; }
+grep -c '/snapshot-2027-01-06/logs/' MANIFEST.sha256 | grep -qx 8 || { echo "STOP: too early. The list does not have the eight logs. Run block 2 first."; exit 1; }
+shasum -a 256 -c --quiet MANIFEST.sha256 || { echo "STOP: a file in the repo does not match the list. It is named above. Stage nothing yet."; exit 1; }
+git add 2026/sffl/snapshot-2027-01-06/logs MANIFEST.sha256 || { echo "STOP: git could not stage the files. Its reason is above."; exit 1; }
+git status --short
+git diff --cached --stat
+git diff --cached --name-only | grep -c . | grep -qx 9 || { echo "STOP: not exactly nine files are staged. Something else is staged too, or a log is missing. Commit nothing yet."; exit 1; }
+git diff --cached | ( cd ~/Projects/jarvis && /usr/bin/python3 -B -c 'import sys, jarvis.secrets as s; print("secret scan:", s.find_secrets(sys.stdin.read()))' ) | grep -x 'secret scan: \[\]' || { echo "STOP: the secret scan found something or did not run. Commit nothing yet."; exit 1; }
+echo "GOOD: nine files staged (eight logs and the list), no secrets. Next: Jeff's C&P, then block 4."
+)
+```
+
+#### Block 4: commit and push, only after Jeff's C&P
+
+```bash
+(
+cd ~/Projects/fantasy-football-data && [ -f MANIFEST.sha256 ] && [ -d 2026/cbs/weekly ] || { echo "STOP: wrong place. The private data repo is not on this computer. Run it on the Mac mini."; exit 1; }
+git ls-tree -r --name-only HEAD | grep -q '/snapshot-2027-01-06/logs/' && { echo "STOP: this is committed already. If the push failed, run: git -C ~/Projects/fantasy-football-data push origin main"; exit 1; }
+git diff --cached --name-only | grep -c '/snapshot-2027-01-06/logs/' | grep -qx 8 && git diff --cached --name-only | grep -c . | grep -qx 9 || { echo "STOP: too early. The eight logs and the list are not what is staged. Run block 3 first."; exit 1; }
+git commit -q -m "Keep the last dated copy of the 2026 digest logs" || { echo "STOP: git did not commit. Its reason is above."; exit 1; }
+git push -q origin main || { echo "STOP: committed here, but the push failed. Run: git -C ~/Projects/fantasy-football-data push origin main"; exit 1; }
+git status -sb
+echo "GOOD: committed and pushed. The line above should be only: ## main...origin/main"
+)
+```
 
 ### The jobs rest by themselves
 
