@@ -53,12 +53,43 @@ How it works: `docs/operations/in-season-alerting.md`, "The alert says the diges
   15:15 and 18:45; the old rule left out the 20:00 game.
 - **Tests can't send:** they run `digest_failed.sh` in a scratch tree where python is a stub, and
   its second way finds the Jarvis command by its place beside the real repo, so a copy finds none.
-- **Open:** (1) Sunday after 11:45 and Monday have no digest; that needs new times in the
-  game-day job (the runbook says which). (2) `collect` and `login-check` have no time limit; a hung `collect` would keep that job
+- **Open:** (1) Sunday after 11:45 and Monday have no digest: designed for 2027, next section.
+  (2) `collect` and `login-check` have no time limit; a hung `collect` would keep that job
   from starting next time. (3) A restart in the middle of a digest, or a run that never started,
   is still silent. (4) After a crash the JarvisOS Overview keeps the last digest's line until it
   shows as old. (5) A day's second digest is not archived.
 - **Not checked live:** no real crash, hang or outage, and no second digest on one day.
+
+## A DIGEST BEFORE SUNDAY'S LATE GAMES AND MONDAY'S: designed 2026-12-31 for 2027, NOT built (board 9c26350b)
+
+Not built in 2026, because one Sunday was left. Build it in August with the season's other changes.
+
+- **What it is worth:** on the 9 Sunday 11:45 pages archived with results (weeks 7 to 14 and 16),
+  34 starters had a game at 16:05 or later or on Monday. 3 of them then didn't play (weeks 9, 11
+  and 12). In two a bench player could still have come in once the inactives were out.
+- **When it speaks:** only when a starter who isn't locked won't play, a slot is open, or the run
+  couldn't check, and for the first two only when the best lineup that can still be set differs.
+  Reuse `starters_out` and `starters_unchecked` in `_cmd_alert`. Never for a move that rests on
+  projections alone: the 11:45 digest has made that one, and saying it twice is nagging.
+- **Silence is a success.** `_cmd_alert` writes "not sent" when nothing went out, and
+  `run_alert.sh` then makes the digest again. The silent path needs a word of its own in the
+  outcome file ("quiet"), exit 0, one line in the log, and still the Overview line.
+- **Times:** Sunday 15:15 and 19:05, Monday 19:05. Not 18:45: inactives come 90 minutes before
+  kickoff, so 18:50 for a 20:20 game. Simplest is 19:05 in `SLOTS` for every day; a 20:00 game
+  still has 55 minutes. All Monday kickoffs on the saved pages were 20:15; an earlier one would
+  need its own time. Sunday 11:45 stays the regular job's alone, so in `gameday.extra_digests` a
+  Sunday window counts only when its slot comes after 11:45.
+- **Where the weekdays are listed:** `extra_digests`, `run_alert.sh`, `digest_failed.sh`,
+  `--game-day` in `cli.py`, `DAYS` in `last_resort.py`, the texts of `run_gameday.sh`, the
+  runbook and `gameday.py`'s docstring.
+- **The plist:** three more entries in `ops/com.sffl.gameday.plist` (Weekday 0 and 1), 18:45 made
+  19:05 in the others, and the job loaded again: Vision's and Jeff's step, on the same day as
+  the code, because a slot the job doesn't fire at is a digest that never goes out.
+- **Tests:** each window; none for Sunday 13:00; silence sends nothing, isn't made again and calls
+  no `digest_failed.sh`; a failed capture speaks; plist against `SLOTS`; the rest after `last_day`.
+  A Monday run files a `-sunday` unit dated Monday: `season_page` and `collect` must read it right.
+- **By hand until then:** `ops/run_alert.sh sunday --dry-run` prints the digest for the games still
+  to come and sends nothing. Not tried on a Sunday afternoon.
 
 ## PLAYERS WHO WON'T PLAY 2026-12-31: in main (11d28f8) (boards ec25415e, a9eef65f)
 

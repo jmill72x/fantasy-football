@@ -56,11 +56,10 @@ and the Saturdays of weeks 15 to 17, and no other.
   `sffl collect` finds the first one there, checks it and says `COLLECT EXISTS`.
 - **Left out on purpose:** a Thursday with night games only, every week's game, which Tuesday
   covers. With an earlier game of his that day (Thanksgiving) the night game gets its digest.
-- **Not covered: Sunday after 11:45, and Monday.** The game-day job doesn't run then. A digest
-  before Sunday's 16:05 and 20:20 games and Monday's 20:15 one would need three more times in
-  `ops/com.sffl.gameday.plist` (Sunday 15:15 and 18:45, Monday 18:45), the job loaded again,
-  and Sunday and Monday in `gameday.extra_digests`, `run_alert.sh`'s and `digest_failed.sh`'s
-  weekday lists and the `--game-day` choices.
+- **Not covered: Sunday after 11:45, and Monday.** The game-day job doesn't run then, so nothing
+  checks a starter in Sunday's 16:05 to 20:20 games or Monday's after his inactives are out:
+  look on CBS. The design for 2027 is in `NEXT.md`, "A DIGEST BEFORE SUNDAY'S LATE GAMES AND
+  MONDAY'S".
 
 The three times are in `SLOTS` and in the LaunchAgent: change both together (a test compares
 them). The logs are
