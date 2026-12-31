@@ -71,6 +71,11 @@ class PlayerProjection(object):
         """The positions this player may start at: `positions`, or (pos,)."""
         return self.positions or (self.pos,)
 
+    def on_bye(self):
+        """True when his weekly page names no game: CBS prints BYE as the
+        opponent, beside an empty stat line."""
+        return (self.opp or "").strip().upper() == "BYE"
+
     def key(self):
         from sffl.identity import resolve_key
         return resolve_key(self.player_id, self.name, self.team, self.pos)

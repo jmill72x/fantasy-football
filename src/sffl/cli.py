@@ -2352,7 +2352,7 @@ def _merge_projection_groups(group_rows):
 
 def _cmd_week(args):
     from sffl.cbs_weekly import DEFAULT_PROFILE, _load_owner_codes
-    from sffl.cbs_weekly import parse as parse_weekly
+    from sffl.cbs_weekly import parse as parse_weekly, settle_team_qb_byes
     from sffl.identity import normalize_name
     from sffl.lineup import Candidate, best_lineup, rank_adds
     from sffl.pool import score_week
@@ -2382,11 +2382,26 @@ def _cmd_week(args):
     group_rows = [(group_name, parse_weekly(path, group=group_name,
                                             week=args.week, season=lg.season))
                  for group_name, path in group_files]
+    # Who is out, from the labels the alert saved beside each page: the text
+    # never says it (`cbs_icons.mark_page`).
+    from sffl import cbs_icons
+    kickoffs = _game_locks(args.team_page, args.week, lg.season,
+                           lg.week1).times
+    marks = [(group_name, cbs_icons.mark_page(rows, path, args.week, kickoffs))
+             for (group_name, rows), (_g, path) in zip(group_rows, group_files)]
     projections, owner_group, _dupes = _merge_projection_groups(group_rows)
+    settle_team_qb_byes(projections)
 
     if len(group_files) > 1:
         print("  merged %d position group page(s): %s"
               % (len(group_files), ", ".join(g for g, _p in group_files)))
+    for group_name, mark in marks:
+        if mark.problem:
+            print("  CAN'T TELL WHO IS OUT on the %s page: %s. Check on CBS "
+                  "before you follow this." % (group_name, mark.problem))
+        if mark.partial:
+            print("  SOME LABELS on the %s page can't be told apart (%s). "
+                  "Check your players on CBS." % (group_name, mark.partial))
 
     # F5. The spec's failure table requires a raise for an empty roster
     # (below) on the reasoning that an empty roster optimises to an empty
@@ -2506,7 +2521,7 @@ def _cmd_week(args):
 
     def cand(p, lock=""):
         return Candidate(name=p.name, pos=p.pos,
-                         points=(0.0 if lock and is_out(p.status)
+                         points=(0.0 if is_out(p.status)
                                  else score_week(lg, p, curves)),
                          positions=p.positions, lock=lock)
 
@@ -2523,9 +2538,14 @@ def _cmd_week(args):
     for name, status in sidelined:
         print("  %s is %s - excluded from the lineup, he will not play"
               % (name, status))
+    resting = [k for k in owned if k in by_key and k not in lock_of
+               and by_key[k].on_bye() and not is_out(by_key[k].status)]
+    for name in sorted(by_key[k].name for k in resting):
+        print("  %s is on a bye - excluded from the lineup, he will not play"
+              % name)
 
     roster = [cand(by_key[k]) for k in owned
-              if k in by_key and k not in lock_of
+              if k in by_key and k not in lock_of and k not in resting
               and not is_out(by_key[k].status)]
     # A locked player keeps his place, or stays out of the lineup, whatever his
     # status, and with or without a projection.
@@ -2533,6 +2553,19 @@ def _cmd_week(args):
                Candidate(name=rows[k].name, pos=rows[k].slot, points=0.0,
                          lock=lock)
                for k, lock in lock_of.items()]
+    # He still has his place on the team, so he counts when a claim needs a
+    # drop, at the 0 points he will score. The one CBS rates lowest goes first.
+    whole_team = roster + [cand(p) for p in sorted(
+        (by_key[k] for k in owned if k in by_key and k not in lock_of
+         and (k in resting or is_out(by_key[k].status))),
+        key=lambda p: (score_week(lg, p, curves), p.name))]
+
+    # A designation nobody here can read is said, never guessed.
+    puzzles = dict((normalize_name(name), label) for _g, mark in marks
+                   for name, label in mark.unreadable)
+    for k in sorted(owned & set(puzzles)):
+        print("  CAN'T READ CBS's label for %s: \"%s\". Check on CBS if he "
+              "plays." % (by_key[k].name if k in by_key else k, puzzles[k]))
 
     # Flagged, NOT excluded - see cbs_weekly.OUT_STATUSES.
     questionable = sorted((by_key[k].name, by_key[k].status)
@@ -2540,8 +2573,9 @@ def _cmd_week(args):
                           if k in by_key and by_key[k].status in ("Q", "D")
                           and k not in lock_of)
     for name, status in questionable:
-        print("  %s is %s - STARTED anyway; check his status before kickoff"
-              % (name, status))
+        print("  %s is %s - ranked as if he plays; check his status before "
+              "kickoff" % (name, "doubtful" if status == "D" else
+                           "questionable"))
 
     # F3: `avail` on CBS's ALL PLAYERS view names a genuine free agent
     # ("FA"), a waiver-claimable player ("W (9/16)"), or another manager's
@@ -2607,11 +2641,17 @@ def _cmd_week(args):
             unclassified_avail.add(p.avail)
 
     # Free agents designated Out will not take the field and score zero. Exclude
-    # them from waiver ranking - and NAMED, never dropped silently, the same
-    # treatment owned and unclassified rows get.
-    for p in excluded_out_free:
-        print("  %s is %s - excluded from waivers, he will not play"
-              % (p.name, p.status))
+    # them from waiver ranking - and NAMED, never dropped silently: the best of
+    # them, since the whole league's are around a hundred.
+    if excluded_out_free:
+        excluded_out_free.sort(key=lambda p: (-score_week(lg, p, curves),
+                                              p.name))
+        more = len(excluded_out_free) - 5
+        print("  %d excluded from waivers, will not play: %s%s" % (
+            len(excluded_out_free),
+            ", ".join("%s (%s)" % (p.name, p.status)
+                      for p in excluded_out_free[:5]),
+            " and %d more" % more if more > 0 else ""))
 
     if unclassified_avail:
         print("  WARNING: %d distinct avail value(s) not recognized as "
@@ -2669,7 +2709,7 @@ def _cmd_week(args):
         # genuine points tie too (see
         # test_waiver_ranking_ties_break_by_name_not_page_order). That order is
         # `lineup.add_order`, the digest's too.
-        shown = rank_adds(lg, roster, free, args.top)
+        shown = rank_adds(lg, whole_team, free, args.top)
         if not seen_free:
             print("\n  WAIVER TARGETS: the pickups could not be checked: %s."
                   % NOBODY_FREE)
@@ -2702,7 +2742,9 @@ def _cmd_week(args):
             # capped at `roster_size` - so an addition with no named
             # release is advice that cannot be submitted. The number above is
             # what he adds once that release is gone.
-            drop_label = (add.drop.name if add.drop else "(open spot)"
+            drop_label = (_drop_name(add.drop.name,
+                                     by_key.get(normalize_name(add.drop.name)))
+                          if add.drop else "(open spot)"
                           if add.net is not None else
                           "(nobody can be dropped)")
             print("    %-8.2f %-6s %-26s %s"
@@ -2832,6 +2874,17 @@ def _game_locks(roster_path, week, season, week1):
                              % type(exc).__name__)
 
 
+def _drop_name(name, projection):
+    """The drop a pickup is paid with, and whether he only misses this week:
+    he counts 0 then, however good he is."""
+    from sffl.cbs_weekly import is_out
+
+    if projection is None:
+        return name
+    return name + (" (out this week)" if is_out(projection.status) else
+                   " (on a bye this week)" if projection.on_bye() else "")
+
+
 def _saved_when(path, now):
     """"Fri 12-25 16:45", and a warning when that is over a day ago: the NFL
     moves games, and only a newer page says so."""
@@ -2958,7 +3011,8 @@ def _cmd_alert(args):
     from sffl.pool import score_season, score_season_calibrated
     from sffl.trade import games_remaining, rank_targets
     from sffl.cbs_weekly import (WEEK_MISMATCH_RATIO, read_report_stamp,
-                                 shared_team_count, week_conflicts)
+                                 settle_team_qb_byes, shared_team_count,
+                                 week_conflicts)
     from sffl.cbs_roster import RosterUnreadable, parse_lineup_rows
     from sffl.cbs_weekly import DEFAULT_PROFILE, _load_owner_codes
     from sffl.cbs_weekly import is_out
@@ -3011,7 +3065,10 @@ def _cmd_alert(args):
     cbs_designations = getattr(args, "cbs_designations", False)
     icons_kw = {"icons": True} if cbs_designations else {}
     designation_failures = []
+    label_puzzles = {}      # {name: a CBS label nobody here can read}
+    label_gaps = []         # (page, rows) where a few can't be told apart
     cbs_injury_rows = []
+    roster_icons = {}
     injury_roster_rows = None
     injury_source_notes = None
     official_week = None
@@ -3158,12 +3215,21 @@ def _cmd_alert(args):
                             for r in starter_rows]
         roster_names = [r.name for r in roster_rows]
         injury_roster_rows = roster_rows
+        kickoffs = _game_locks(roster_path, week, lg.season,
+                               getattr(args, "week1", None) or lg.week1).times
         if cbs_designations:
             try:
+                roster_side = cbs_icons.read_sidecar(
+                    cbs_icons.sidecar_path(roster_path))
+                roster_icons = cbs_icons.settle_page(
+                    roster_side, dict((r.player_id, normalize_team(r.team))
+                                      for r in roster_rows), week, kickoffs)
+                if roster_side.rows_skipped:
+                    label_gaps.append(("roster", "%d of %d rows" % (
+                        roster_side.rows_skipped, roster_side.rows_scanned)))
                 cbs_injury_rows = cbs_icons.roster_rows(
-                    roster_rows,
-                    cbs_icons.load_sidecar(cbs_icons.sidecar_path(roster_path)),
-                    week, datetime.date.today().isoformat())
+                    roster_rows, roster_icons, week,
+                    datetime.date.today().isoformat())
             except (OSError, ValueError) as exc:
                 designation_failures.append(("roster", str(exc)))
         age_days = int(
@@ -3208,17 +3274,13 @@ def _cmd_alert(args):
             if cbs_designations:
                 # CBS's label sets `status` where the page text carried none;
                 # a label naming another week never does (cbs_icons).
-                try:
-                    side = cbs_icons.read_sidecar(
-                        cbs_icons.sidecar_path(written[url]))
-                    cbs_icons.apply_designations(rows, side.icons, week)
-                    if (side.rows_scanned >= cbs_icons.NO_DESIGNATION_WARN_ROWS
-                            and not side.designations):
-                        designation_failures.append((group, (
-                            "%d rows but no designation icon at all - CBS "
-                            "may have changed the page" % side.rows_scanned)))
-                except (OSError, ValueError) as exc:
-                    designation_failures.append((group, str(exc)))
+                marked = cbs_icons.mark_page(rows, written[url], week,
+                                             kickoffs)
+                if marked.problem:
+                    designation_failures.append((group, marked.problem))
+                if marked.partial:
+                    label_gaps.append((group, marked.partial))
+                label_puzzles.update(marked.unreadable)
             group_rows.append((group, rows))
             # The page stamps its own freshness. Read here, while the file
             # path is still in hand, because nothing downstream keeps it.
@@ -3382,6 +3444,15 @@ def _cmd_alert(args):
                                              r.slot)
             if both is not None:
                 id_name_disagreements.append((r, both[0], both[1]))
+        settle_team_qb_byes([p for _g, rows in group_rows for p in rows])
+        # The team page carries his label too, for when the projections page's
+        # could not be read.
+        label_puzzles.update(cbs_icons.apply_designations(
+            resolved.values(), roster_icons, week).unreadable)
+        label_puzzles = dict((p.name, label_puzzles[p.name])
+                             for p in resolved.values()
+                             if p.name in label_puzzles
+                             and not is_out(p.status))
 
         # Which positions had NO usable data this run because their OWN
         # page failed to capture or parse - as opposed to a position no
@@ -3444,7 +3515,9 @@ def _cmd_alert(args):
 
         def _candidate(r):
             """The roster row as the optimizer sees him, lock included. A
-            locked player nobody could score still holds his place."""
+            locked player nobody could score still holds his place. One who is
+            out adds nothing, whatever CBS still projects: counting that hid
+            what a pickup in his place is worth."""
             lock = lock_of.get(r, "")
             if r not in resolved:
                 return Candidate(name=r.name, pos=r.slot, points=0.0,
@@ -3452,7 +3525,7 @@ def _cmd_alert(args):
             p = resolved[r]
             return Candidate(
                 name=p.name, pos=p.pos, team=p.team, positions=p.positions,
-                points=(0.0 if lock and is_out(p.status)
+                points=(0.0 if is_out(p.status)
                         else score_week(lg, p, curves)), lock=lock)
 
         # Nothing can be done about a locked starter who is out, so he is no
@@ -3464,15 +3537,14 @@ def _cmd_alert(args):
         starters_out = [resolved[r].name for r in starter_rows
                         if r in resolved and is_out(resolved[r].status)
                         and not locks.locked(normalize_team(r.team))]
-        # CBS prints BYE in the opponent column and zeroes the stat line, so
-        # a bye player is a genuine 0.00 rather than a missing row. The
-        # optimizer will still START him when nothing better is rostered at
-        # that slot - correct, and the most actionable thing the Friday
-        # digest can flag, since it is exactly what a waiver claim fixes.
+        # A bye player scores 0.00 (`score_week`), so a starter on his bye
+        # stays in the lineup only when nothing better is rostered at that
+        # slot - correct, and the most actionable thing the Friday digest can
+        # flag, since it is exactly what a waiver claim fixes. A RESERVE on
+        # his bye is no candidate at all: he would be named as a START.
         on_bye_keys = set(
             (resolved[r].name, resolved[r].pos)
-            for r in roster_rows
-            if r in resolved and (resolved[r].opp or "").strip().upper() == "BYE")
+            for r in roster_rows if r in resolved and resolved[r].on_bye())
         starters_bye = [
             resolved[r].name for r in starter_rows
             if r in resolved and not is_out(resolved[r].status)
@@ -3481,7 +3553,8 @@ def _cmd_alert(args):
         result = best_lineup(lg, [
             _candidate(r) for r in roster_rows
             if lock_of.get(r) == HELD
-            or (r in resolved and not is_out(resolved[r].status))])
+            or (r in resolved and not is_out(resolved[r].status)
+                and (r in starter_rows or not resolved[r].on_bye()))])
 
         # WAIVER TARGETS - the whole reason the Tuesday run exists, and
         # missing from it until 2026-09-16. The digest reasoned only about
@@ -3509,8 +3582,12 @@ def _cmd_alert(args):
                             "(see PROJECTIONS DEGRADED)")
         elif args.kind in ("tuesday", "friday") and not locks.problem:
             try:
-                my_cands = [_candidate(r) for r in roster_rows
-                            if r in resolved or r in lock_of]
+                # Lowest projection first: between two who are out, and so
+                # count 0 alike, the drop is still the one CBS rates lower.
+                my_cands = [_candidate(r) for r in sorted(
+                    (r for r in roster_rows if r in resolved or r in lock_of),
+                    key=lambda r: score_week(lg, resolved[r], curves)
+                    if r in resolved else 0.0)]
                 owned_keys = set((c.name, c.pos, c.team) for c in my_cands)
                 # One classifier for the pool, built from the page that
                 # produced most of it. `_cmd_week` keys a classifier per
@@ -3545,6 +3622,8 @@ def _cmd_alert(args):
                 waiver_blocked = bool(
                     best and not best[0].net and best[0].gain)
                 best = [a for a in best if a.net]
+                scored_as = dict(((p.name, p.pos, p.team), p)
+                                 for p in resolved.values())
                 # Four, so that "and more" can be said after three names.
                 waiver_unchecked = [
                     a.player.name for a in rank_adds(lg, my_cands, unchecked, 4)
@@ -3552,7 +3631,9 @@ def _cmd_alert(args):
                                   or add_order(a) < add_order(best[-1]))]
                 waiver_targets = [
                     (a.player.name, a.player.pos, a.net,
-                     a.drop.name if a.drop else None,
+                     _drop_name(a.drop.name, scored_as.get(
+                         (a.drop.name, a.drop.pos, a.drop.team)))
+                     if a.drop else None,
                      row_of[id(a.player)].player_id or "",
                      (row_of[id(a.player)].avail or "").strip()) for a in best]
             except Exception as exc:
@@ -3701,7 +3782,7 @@ def _cmd_alert(args):
                     name=p.name, pos=p.pos, team=p.team,
                     points=score_week(lg, p, curves),
                     status=p.status or "", why=None,
-                    on_bye=(p.opp or "").strip().upper() == "BYE"))
+                    on_bye=p.on_bye()))
             else:
                 roster_board.append(BoardRow(
                     name=r.name, pos=r.slot, team=normalize_team(r.team),
@@ -3898,6 +3979,16 @@ def _cmd_alert(args):
         for page_name, reason in designation_failures:
             des_banner.append("  - %s: %s" % (page_name, reason))
         body = body + "\n\n" + "\n".join(des_banner)
+    # One label of a player of Jeff's: he is ranked as if he plays, and said.
+    if label_puzzles and not (capture_error or projections_capture_error):
+        body += "\n\n" + "\n".join(
+            "!! CAN'T READ CBS's label for %s: \"%s\". Check on CBS if he plays."
+            % (name, label_puzzles[name]) for name in sorted(label_puzzles))
+    # A few rows are no reason to doubt the page, so no failed run either.
+    if label_gaps and not (capture_error or projections_capture_error):
+        body += "\n\n" + "\n".join(
+            "!! SOME LABELS on CBS's %s page can't be told apart (%s). Check "
+            "your players on CBS." % gap for gap in label_gaps)
 
     # A TRUE cross-group projection duplicate (the same name, position, AND
     # team claimed by two different pages - see `_merge_projection_groups`)
@@ -4526,6 +4617,67 @@ def _live_locks(text, week, lg):
                        if r.player_id)
 
 
+_STATUS_WORDS = {"O": "Out", "IR": "Injured Reserve", "SUSP": "Suspended",
+                 "PUP": "Physically Unable to Perform", "D": "Doubtful",
+                 "Q": "Questionable"}
+
+
+def _lineup_statuses(current, proj_by_id, page_rows, week, now, kickoff_of):
+    """Who will not play, for `sffl lineup`: (`gone`, `maybe`, `unread`).
+
+    `gone` is {player id: why he surely won't play}, `maybe` the same for a
+    doubtful or questionable player, which is Jeff's call, and `unread` holds a
+    sentence for each label that settles nothing. The team page open now goes
+    first; the saved projections page, which can be days older, fills in where
+    it is silent. When only that one has him out he stays out: his projection
+    comes from the same page. Sets `status` on the projections too, for the
+    LOCKED line. `now` and `kickoff_of` ({player id: kickoff}) are for
+    `cbs_icons.settle_inactive`.
+    """
+    from sffl import cbs_icons
+    from sffl.cbs_weekly import is_out
+
+    labels, unclear = cbs_icons.live_labels(page_rows)
+    gone, maybe, unread = {}, {}, []
+    if not unclear and not any(labels.values()):
+        # Every archived team page had icons on two players or more.
+        unread.append("the team page shows no icon beside anybody, so CBS may "
+                      "have changed it. Check on CBS who plays.")
+    for slot in current:
+        pid = slot.player_id
+        proj = proj_by_id.get(pid)
+        saved = proj.status if proj else ""
+        seen = pid in labels
+        icons = cbs_icons.settle_inactive(labels.get(pid, []), week, now,
+                                          kickoff_of.get(pid))
+        icon = cbs_icons.designation(icons, week)
+        for label in cbs_icons.unread_labels(icons, week):
+            unread.append("CBS's label for %s is one this can't read: \"%s\". "
+                          "Check on CBS if he plays." % (slot.name, label))
+        if icon and icon.tag:
+            tag, detail = icon.tag, cbs_icons.detail_text(icon)
+            why = icon.status + (" (%s)" % detail if detail else "")
+            if proj:
+                proj.status = tag
+        else:
+            tag = saved
+            why = "%s on the saved projections page" % _STATUS_WORDS.get(
+                saved, saved)
+            if not seen:
+                unread.append("CBS's label for %s couldn't be read on the team "
+                              "page. Check on CBS if he plays." % slot.name)
+            elif is_out(saved) and not icon:
+                why += ("; the team page shows no label now. If he was "
+                        "cleared, save the projection pages again")
+        if is_out(tag):
+            gone[pid] = why
+        elif proj and proj.on_bye():
+            gone[pid] = "on a bye"
+        elif tag in ("D", "Q"):
+            maybe[pid] = why
+    return gone, maybe, unread
+
+
 def _cmd_lineup(args):
     """Set the CBS starting lineup to this week's optimum.
 
@@ -4534,15 +4686,22 @@ def _cmd_lineup(args):
     job can never submit: CBS applies each move as it happens with no save
     step and no undo, and an unattended run that half-completes leaves a real
     mixed lineup ninety minutes before kickoff.
+
+    A player who won't play is never a start, whatever CBS projects for him,
+    and the plan says why (`_lineup_statuses`). Doubtful and questionable
+    players are ranked as if they play and shown as Jeff's call.
     """
     import sys as _sys
 
+    from sffl import cbs_icons
     from sffl.calibrate import load_curves
     from sffl.alert import _locked_lines
     from sffl.cbs_lineup import (LineupWriteError, apply_swaps, open_edit_mode,
                                  read_team_page)
     from sffl.cbs_roster import RosterRow
-    from sffl.cbs_weekly import parse as parse_weekly
+    from sffl.cbs_weekly import (is_out, parse as parse_weekly,
+                                 settle_team_qb_byes)
+    from sffl.identity import normalize_team
     from sffl.league import load_league
     from sffl.lineup import Candidate, best_lineup
     from sffl.lineup_write import describe_plan, plan_swaps
@@ -4556,10 +4715,11 @@ def _cmd_lineup(args):
                         ("DST", args.projections_dst)):
         if path:
             group_files.append((group, path))
-    rows = []
-    for group, path in group_files:
-        rows.extend(parse_weekly(path, group=group, week=args.week,
-                                 season=lg.season))
+    pages = [(group, path, parse_weekly(path, group=group, week=args.week,
+                                        season=lg.season))
+             for group, path in group_files]
+    rows = [p for _group, _path, page in pages for p in page]
+    settle_team_qb_byes(rows)
     # Joined on CBS's own player id, never on name. The lineup page and the
     # projections pages come from the same site and carry the same ids, and
     # name matching is what put "Chargers" in two places at once elsewhere in
@@ -4575,7 +4735,7 @@ def _cmd_lineup(args):
             page = ctx.new_page()
             # Read first, checked after: a sign-out is `open_edit_mode`'s to
             # report.
-            text = read_team_page(page)
+            text, page_rows = read_team_page(page)
             current = open_edit_mode(page)
 
             # GAMES THAT HAVE STARTED (board 9ae5fd76), by the digest's rules.
@@ -4593,6 +4753,18 @@ def _cmd_lineup(args):
                       "the team page. Set the lineup on CBS. Nothing was "
                       "changed.")
                 return 1
+            unlabelled, gaps = [], []
+            for group, path, saved_rows in pages:
+                marked = cbs_icons.mark_page(saved_rows, path, args.week,
+                                             locks.times)
+                if marked.problem:
+                    unlabelled.append("%s (%s)" % (group, marked.problem))
+                if marked.partial:
+                    gaps.append("%s (%s)" % (group, marked.partial))
+            gone, maybe, unread = _lineup_statuses(
+                current, points_by_id, page_rows, args.week, locks.now,
+                dict((pid, locks.times.get(normalize_team(team)))
+                     for pid, team in teams.items()))
             row_of = dict((s, RosterRow(s.name, s.pos, teams[s.player_id],
                                         s.player_id)) for s in current)
             lock_of, locked = _roster_locks(
@@ -4601,16 +4773,28 @@ def _cmd_lineup(args):
                 dict((row_of[s], points_by_id[s.player_id]) for s in current
                      if s.player_id in points_by_id))
 
-            cands, unpriced = [], []
+            # WHO WON'T PLAY is never brought in, whatever his projection. One
+            # who is starting now ranks below everybody, so he stays only where
+            # nobody can take his place: CBS moves players in pairs. A locked
+            # player's status changes nothing.
+            stays = -1e6
+            cands, unpriced, absent = [], [], []
             for slot in current:
                 proj = points_by_id.get(slot.player_id)
                 lock = lock_of.get(row_of[slot], "")
-                if proj is None and not lock:
+                absent_now = slot.player_id in gone and not lock
+                if absent_now:
+                    absent.append(slot)
+                    if not slot.starting:
+                        continue
+                elif proj is None and not lock:
                     unpriced.append(slot)
                     continue
                 cands.append((slot, Candidate(
                     name=slot.name, pos=slot.pos,
-                    points=score_week(lg, proj, curves) if proj else 0.0,
+                    points=(stays if absent_now else 0.0
+                            if proj is None or is_out(proj.status)
+                            else score_week(lg, proj, curves)),
                     team=row_of[slot].team, lock=lock)))
             if unpriced:
                 # Refuse rather than optimise around a hole: a player with no
@@ -4628,15 +4812,48 @@ def _cmd_lineup(args):
             id_by_cand = dict((id(c), slot.player_id) for slot, c in cands)
             best = best_lineup(lg, [c for _s, c in cands])
             target_ids = set(id_by_cand[id(p)] for _slot, p in best.slots if p)
-            swaps = plan_swaps(current, target_ids)
+            try:
+                swaps = plan_swaps(current, target_ids)
+            except ValueError as exc:
+                print("REFUSING: %s. Nothing was changed." % exc)
+                return 1
+            playing = [p for _s, p in best.slots if p and p.points != stays]
+            stuck = [s for s in absent if s.player_id in target_ids]
 
             print("\n".join(_locked_lines(locked)), end="")
+            for line in unread:
+                print("CAN'T TELL: %s" % line)
+            if unlabelled:
+                print("Injuries were checked on CBS's team page only for: %s"
+                      % ", ".join(unlabelled))
+            if gaps:
+                print("Some labels can't be told apart on the saved pages: %s"
+                      % ", ".join(gaps))
+            if absent:
+                print("WON'T PLAY, so never a start:")
+                for slot in absent:
+                    print("  %s (%s): %s" % (slot.name, slot.pos,
+                                             gone[slot.player_id]))
             print("CURRENT starters: %s"
                   % ", ".join(s.name for s in current if s.starting))
             print("OPTIMAL (%.2f pts): %s"
-                  % (best.total, ", ".join(p.name for _s, p in best.slots if p)))
+                  % (sum(p.points for p in playing),
+                     ", ".join(p.name for p in playing)))
             print("\nPLAN")
             print(describe_plan(swaps))
+            for slot in stuck:
+                print("  %s (%s) STAYS IN and won't play: nobody on your bench "
+                      "can take his place. Pick somebody up."
+                      % (slot.name, slot.pos))
+            unsure = [s for s in current if s.player_id in maybe
+                      and not lock_of.get(row_of[s])]
+            if unsure:
+                print("\n  YOUR CALL, he may not play:")
+                for slot in unsure:
+                    print("  %s (%s): %s. This plan %s him."
+                          % (slot.name, slot.pos, maybe[slot.player_id],
+                             "starts" if slot.player_id in target_ids
+                             else "benches"))
 
             if not swaps:
                 return 0

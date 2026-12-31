@@ -28,13 +28,50 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2337` passed
+- full_suite: `2394` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## PLAYERS WHO WON'T PLAY 2026-12-31: built on `john/ruled-out-1230` (boards ec25415e, a9eef65f)
+
+Nobody CBS has out, and nobody on a bye, is a start in the digest, `sffl week` or `sffl lineup`,
+whatever he still projects. How each one treats him: the runbook, "Players who won't play".
+
+- **`cbs_icons.mark_page` is the one place a saved page's labels are read** (`live_labels` for the
+  team page open in the browser). Only the digest had them, since 2026-11-10: `week` had the check
+  but never the labels, and `lineup` had neither. Both trusted CBS to zero the projection.
+- **CBS doesn't always.** On the 22 archived digests with labels, 203 of 2,637 rows of ruled-out
+  players with a game were above zero (O 50 of 561, IR 120 of 1,988, PUP 33 of 86, SUSP 0 of 2).
+- **`score_week` gives a player on a bye 0.** Every defense on a bye had scored 12.00 (80 of 80
+  rows): an empty line reads as a shutout. Nine digests offered one as a pickup (10-23, 11-03,
+  11-10, 11-13, 11-20, 12-01, 12-04, 12-08, 12-11), and the 11-17 total was 12 too high. Jeff's
+  team pages (saved since 10-19) never show a defense on its bye, except his own Patriots that
+  Tuesday.
+- **CBS's plain "Inactive" icon** (`icon-news-inactives`, no week, no injury) used to be dropped
+  without a word. It is Out now, unless it can be last week's (`cbs_icons.settle_inactive`; when,
+  and the archive's figures: the runbook). 13 of the 201 archived ones had no other label that
+  ruled the player out, none of them Jeff's. Any other icon nobody knows is said too.
+- **Replay:** all 31 archived digests, `70e8b0fd16ee924db8bc4b9aef747994c9b3d783` against this
+  branch, offline. 18 are word for word the same. Nine differ in the pickups they offer (11-17
+  also in the Patriots' points), and four (10-20, 10-23, 10-27, 10-30) only in the note beside the
+  DROP. No START or SIT changed. 10-23 offers no bye defense in the
+  old version either, because main stopped that with the clear dates of 12-26.
+- **Was Jeff ever told wrong?** No best lineup in weeks 1 to 16 held a player already ruled out
+  when the digest went out. Those who then didn't play were questionable that day, or on a bye
+  with the warning. The pickups above are the exception.
+- **Checked** by taking each of 61 guards out in turn (every one turns a test red), and by dry runs
+  of `lineup` and `week` on the archived pages of 11-17 and 12-29, `lineup` on 12-04 too, with a
+  stand-in for the browser. **Not checked:** `lineup` against the live team page. It reads that
+  page with the script the alert uses (`capture._capture_page_with_icons`).
+- **Open:** a pickup in the digest doesn't show that he is doubtful or questionable. The DROP still
+  names a good player who only misses this week, now with a note beside him. `sffl week` joins on
+  names, so it keeps one of a Team QB and a defense of the same club (it warns); `lineup` and the
+  digest don't have that. Some traded players' rows show their old team's opponent in a bye week
+  (SF, PIT, SEA and ATL, weeks 8 to 11), so their bye is missed; which cell is stale isn't known.
 
 ## THE JOBS REST AND THE LAST SWEEPS RUN BY THEMSELVES 2026-12-28: in main (aa01456, 12354d5, 779cbd6, 438b75f, 64f57e9, e3ab7af, 8c7d83b, 2b92c29, 2939c3e); three small ones on `john/january-notes-1230` (board 5889c5de), wanted live by Tue 2027-01-12
 
@@ -150,8 +187,7 @@ No plist changed, so nothing needs an install.
 - **Open:** four digests about a finished season still go out (01-08, 01-12, 01-15, 01-19), and
   a Friday one can be critical. Setting `friday` and `tuesday` to 2027-01-05 ends them, at the
   price of the earlier copies of the same results.
-- **Open, Jarvis's:** `job-alert` has no title for the kind `season-sweep`, so the lock screen
-  says "New alert".
+- `job-alert` shows a sweep as "Fantasy season's last numbers" (its own title since 2026-12-24).
 
 ## THE SEASON ON ONE PAGE 2026-12-28: in main (1352b62); third review's six lows fixed on `john/season-page-lows-1228` (board 75eacfb5)
 

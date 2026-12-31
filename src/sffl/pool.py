@@ -408,6 +408,13 @@ def score_week(lg, player, curves):
             "takes a season total - pass the right function for the shape "
             "of this data" % (player.games, player.name))
 
+    # No game, no points. CBS's bye row is an empty line, and to the bands an
+    # empty line is a defense that allowed 0 points and 0 yards: until
+    # 2026-12-31 every defense on a bye scored a shutout (12.00, on 80 of 80
+    # archived rows) and the digest offered them as pickups.
+    if player.on_bye():
+        return 0.0
+
     if curves is None:
         return score_game(lg, player.stats, pos=player.pos)
 

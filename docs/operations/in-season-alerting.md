@@ -214,9 +214,9 @@ for the three digests and for a failed collection:
 | Friday | `friday` | `critical` when a player CBS labels Out, IR, PUP or SUSP is still in the CBS starting lineup, or the run couldn't check every starter (a failed capture, a starter with no projection, unreadable designations); else `warning` | Games may be hours away, and not knowing isn't "nobody is out" |
 | Tuesday | `tuesday` | `warning` | The claim deadline is that night, not that minute |
 | Failed collection | `collect-failed` | `info` | Only the data copy failed and Jeff has nothing to do at once |
-| A January sweep is in | `season-sweep` | `info` | One line. The lock screen says "New alert" until `job-alert` has a title for it. It is also how "CBS has rolled over" goes out, once, on the second morning that shows it. A sweep that failed goes as `collect-failed`: once, again when the outcome changes or the next sweep comes due, and on the last morning |
+| A January sweep is in | `season-sweep` | `info` | One line. Its title is "Fantasy season's last numbers". It is also how "CBS has rolled over" goes out, once, on the second morning that shows it. A sweep that failed goes as `collect-failed`: once, again when the outcome changes or the next sweep comes due, and on the last morning |
 | Extra game-day digest | `sunday` | `critical`, always | Kickoff is close, usually 75 minutes away |
-| CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. The lock screen says "New alert" until Jarvis's `job-alert` has a title for it |
+| CBS signed out | `cbs-signed-out` | `warning` | Hours remain before the next digest. Its title is "CBS is signed out" |
 
 Two cases change the `--kind`, and so the lock screen's title, but not the severity:
 `digest-failed` when the roster or the RB-WR-TE projections couldn't be read, and
@@ -450,6 +450,50 @@ postponed and CBS still prints the old time, that is where it shows: check him o
 
 `WAIVER TARGETS: none. The players you could drop for one have already played, or are worth
 more.` means a pickup would help, but nobody can be dropped for him at a profit.
+
+## Players who won't play
+
+Since 2026-12-31 (board ec25415e). A player CBS lists as Out, inactive, on injured reserve, PUP,
+suspended or on the commissioner's exempt list, and one on a bye, is never a start, **whatever his
+projection says**. CBS doesn't always set it to zero: 203 of the 2,637 such rows on the archived
+pages were above it, the highest a kicker at 8.1. CBS shows the status only as an icon, saved
+beside each page as `<page>.icons.json`; `cbs_icons.mark_page` is the one place it is read.
+
+| | Won't play | Doubtful, questionable | Can't tell |
+|---|---|---|---|
+| Digest | Left out, listed under `EXCLUDED`. A starter on a bye with nobody to replace him stays, at 0.00, marked BYE | Ranked as if he plays; his news is under INTEL | `CBS DESIGNATIONS UNAVAILABLE`, exit 1; one label: `CAN'T READ CBS's label for ...` |
+| `sffl week` | Left out: `is O - excluded`, `is on a bye - excluded` | Ranked as if he plays, and named | `CAN'T TELL WHO IS OUT on the K page: ...`, `CAN'T READ CBS's label for ...` |
+| `sffl lineup` | `WON'T PLAY, so never a start:` with CBS's reason | Ranked as if he plays, listed under `YOUR CALL` with what the plan does | `CAN'T TELL: ...` |
+
+- **He still counts on the team**, at 0 points: a pickup in his place is worth all of that
+  pickup's points, and a claim needs a drop.
+- **`lineup` reads the team page's labels live** and the saved projection pages' as well. The team
+  page wins. When it shows none but the saved page has him out, he stays out and the plan says so;
+  save the projection pages again if he was cleared. `Injuries were checked on CBS's team page
+  only for: ...` means that a projections page has no labels beside it.
+- **`... STAYS IN and won't play`**: CBS moves players in pairs, and nobody on the bench can take
+  his place. Pick somebody up.
+- **CBS's plain "Inactive"** (no injury and no week beside it) means Out: on a game day it can be
+  all CBS shows for a rested or scratched player. Because it names no week, an old one must not
+  count. It is said, and he is ranked as if he plays, when the page was saved on a Tuesday, more
+  than three hours before his own kickoff (known for the games Jeff has a player in) or in his bye
+  week, or when another label has him inactive in another week: `CAN'T READ CBS's label for ...:
+  "Inactive (maybe from last week)"`. In the archive that never happened: all 201 such icons sat on
+  a game played or about to start, and none was left on the 8 Tuesday pages.
+- **An unknown label or icon on one of Jeff's players is said, never guessed**, and he is ranked as
+  if he plays, unless another label has him out. "Roster Exemption" (seen in weeks 10 and 11) is
+  one: the team can lift it before the game. A new phrase goes in `cbs_icons._TAGS`. News and
+  hot/cold icons say nothing about playing and are left out.
+- **`SOME LABELS ... can't be told apart (1 of 1714 rows)`**: the other labels on that page still
+  count, and the run doesn't fail. From half the rows on, the page counts as unavailable.
+- **`the team page shows no icon beside anybody`** (`lineup`): every archived team page had icons
+  on two players or more, so CBS may have changed the page.
+- **A DROP marked `(out this week)` or `(on a bye this week)`** costs nothing only because he counts
+  0 now. Think twice: on 10-20 the digest named Ja'Marr Chase, who was on his bye.
+- **A defense on a bye scores 0.** Until 2026-12-31 it scored 12.00, because CBS's empty bye row
+  reads as a shutout. Nine digests between 10-23 and 12-11 offered such a defense as a pickup.
+- **A Team QB's bye comes from the defense page** (`cbs_weekly.settle_team_qb_byes`), as CBS's Team
+  QB page can print a wrong opponent: on 12-01 it gave a team on its bye a game.
 
 ## Where the injury news comes from
 

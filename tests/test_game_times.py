@@ -468,8 +468,8 @@ def test_week_says_how_old_the_kickoffs_are(week):
 
 def test_week_never_starts_a_locked_player_marked_questionable(week):
     out = week(FRIDAY, statuses={"Ben Birch": "Q", "Cal Cedar": "Q"})
-    assert "Cal Cedar is Q - STARTED anyway" in out
-    assert "Ben Birch is Q" not in out
+    assert "Cal Cedar is questionable - ranked as if he plays" in out
+    assert "Ben Birch is questionable" not in out
 
 
 def test_week_keeps_a_locked_player_with_no_projection_in_his_slot(
@@ -511,10 +511,19 @@ def lineup(saved, capsys, monkeypatch):
         LineupSlot(str(700001 + i), name, pos, i < len(wk.STARTERS))
         for i, (name, pos, _team) in enumerate(wk.STARTERS + wk.BENCH)])
 
-    def run(now, *flags, **kw):
+    def run(now, *flags, labels=None, **kw):
+        """`labels` is {name: CBS's label on the team page now}, None for one
+        that can't be told apart."""
         argv = saved(now, **kw)
+        page_rows = [
+            {"id": str(700001 + i), "text": name, "icons":
+             None if (labels or {}).get(name, "") is None else
+             [{"icon": "icon-red_cross", "label": labels[name]}]
+             if name in (labels or {}) else
+             [{"icon": "icon-news-note-hot", "label": "Status: Hot Player"}]}
+            for i, (name, _pos, _team) in enumerate(wk.STARTERS + wk.BENCH)]
         monkeypatch.setattr("sffl.cbs_lineup.read_team_page",
-                            lambda _page: saved.page)
+                            lambda _page: (saved.page, page_rows))
         code = cli.main(["lineup"] + argv + list(flags))
         return code, capsys.readouterr().out
     return run
@@ -620,11 +629,13 @@ def test_the_live_team_page_is_read_like_a_saved_one():
         def wait_for_timeout(self, _ms):
             pass
 
-        def evaluate(self, _js):
+        def evaluate(self, _js, with_icons):
+            assert with_icons is True           # who is out is only an icon
             return {"full": "\tK\tFay Fir K • CIN\tIND\t\nSat 4:30pm EDT\n\t\t7\n",
                     "rows": []}
 
-    assert "Sat 4:30pm EDT" in read_team_page(_Page())
+    text, rows = read_team_page(_Page())
+    assert "Sat 4:30pm EDT" in text and rows == []
     assert calls == [TEAM_URL]
 
 

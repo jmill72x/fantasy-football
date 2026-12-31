@@ -546,6 +546,21 @@ def shared_team_count(pages):
     return sum(1 for labels in seen.values() if len(labels) > 1)
 
 
+def settle_team_qb_byes(rows):
+    """Let the defense page say which Team QBs are on a bye.
+
+    CBS's Team QB page can print a wrong opponent: on 2026-12-01 it gave a team
+    on its bye a game. The defense page was right each of the 3 times the two
+    differed in 31 archived digests. Only a bye is settled; a Team QB whose
+    defense isn't in `rows` is left alone. Changes `opp` in place.
+    """
+    defense = dict((r.team, r) for r in rows if r.pos == "DST" and r.opp)
+    for r in rows:
+        other = defense.get(r.team)
+        if r.pos == "TQB" and other and r.on_bye() != other.on_bye():
+            r.opp = other.opp
+
+
 def internally_inconsistent_opponents(rows):
     """Teams on ONE page whose opponent does not name them back.
 
