@@ -274,6 +274,9 @@ sealed-bid tradeoff table from `data/league/silent-auction-bids.csv`.
   that group 3's `BID` column is whole, and that the `Tier` and `BID` headers aren't
   clipped.
 - Re-check the news on the top of the board before printing.
+- To keep them in the (public) repo: stage the files, run
+  `./.venv/bin/pytest tests/test_output_guard.py`, then commit. It reads only what is staged
+  and fails on a vendor's columns; its docstring says what it can't see.
 - Copy `output/sffl-2027.xlsx` and `.pdf` to iCloud `Fantasy Football/` for printing and
   for a surrogate, if one drafts.
 

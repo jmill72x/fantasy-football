@@ -79,20 +79,14 @@ INJURIES_FIXTURE = "tests/fixtures/statsdeck_injuries.json"
 
 
 class _Sent(object):
-    actions = []
-
     """Records what `notify.send` was asked to deliver, so a test can prove
     a push was or was not attempted without one ever leaving the machine."""
 
     def __init__(self):
         self.calls = []
 
-    def __call__(self, topic, title, body, dry_run=False, actions=None):
-        # `actions` records the ntfy tap-buttons (added 2026-09-16 for
-        # tap-to-claim). Captured rather than ignored so tests can assert
-        # the deep links point where they claim to.
+    def __call__(self, topic, title, body, dry_run=False):
         self.calls.append((topic, title, body, dry_run))
-        self.actions = list(actions or [])
         return False
 
 
@@ -252,7 +246,7 @@ def test_a_capture_failure_still_produces_a_body_to_deliver(alert_env, capsys):
     alert_env.fail_capture(SessionExpired("session expired"))
     alert_env.run(capsys)
     assert len(alert_env.sent_calls) == 1
-    assert "CAPTURE FAILED" in alert_env.sent_calls[0][2]
+    assert "CAPTURE FAILED" in alert_env.job_calls[0]["body"]
 
 
 def test_an_unreadable_roster_row_refuses_the_lineup_and_says_why(
@@ -277,7 +271,7 @@ def test_an_unreadable_roster_row_refuses_the_lineup_and_says_why(
     assert "cbs_login" not in out
     assert "BEST LINEUP" not in out
     assert "START / SIT" not in out
-    assert "ROSTER PAGE UNREADABLE" in alert_env.sent_calls[0][2]
+    assert "ROSTER PAGE UNREADABLE" in alert_env.job_calls[0]["body"]
 
 
 def _roster_without_bowers_starting(alert_env, footer, name):
@@ -338,7 +332,7 @@ def test_a_short_lineup_heads_the_digest(alert_env, capsys):
     assert "Fill it" in out
     # Ahead of the lineup, and the lineup is still there.
     assert out.index("STARTING SLOT OPEN") < out.index("BEST LINEUP")
-    assert "STARTING SLOT OPEN ON CBS" in alert_env.sent_calls[0][2]
+    assert "STARTING SLOT OPEN ON CBS" in alert_env.job_calls[0]["body"]
 
 
 def test_a_full_lineup_says_nothing_about_open_slots(alert_env, capsys):
@@ -807,7 +801,7 @@ def test_jarvisos_gets_the_digest_its_kind_and_the_claim_links(
         assert "default_add=" in url
 
 
-def test_when_jarvisos_wants_the_ntfy_it_goes_with_its_buttons(
+def test_when_jarvisos_wants_the_ntfy_it_goes_without_the_digest(
         alert_env, capsys):
     # Exit 1 with Discord settled: every alert until the Discord switch, and
     # every critical one for now. Ordinary, so the run still exits 0 on this
@@ -817,7 +811,10 @@ def test_when_jarvisos_wants_the_ntfy_it_goes_with_its_buttons(
     code, _ = alert_env.run(capsys, "--injuries", str(path))
     assert code == 0
     assert len(alert_env.sent_calls) == 1
-    assert "BEST LINEUP" in alert_env.sent_calls[0][2]
+    (_topic, title, body, _dry), = alert_env.sent_calls
+    assert title == "SFFL Friday"
+    assert "log on the mini" in body and "BEST LINEUP" not in body
+    assert "BEST LINEUP" in alert_env.job_calls[0]["body"]
     assert alert_env.discord_calls == []
 
 
@@ -1666,7 +1663,7 @@ def test_a_2026_season_run_with_its_week1_carries_no_season_banner(
                               str(_injuries_file(alert_env.tmp)))
     assert code == 0
     assert "SEASON VALUE" not in out
-    assert not alert_env.sent_calls[0][2].startswith("!!")
+    assert not alert_env.job_calls[0]["body"].startswith("!!")
 
 
 def test_a_2027_run_on_2026_values_opens_the_digest_with_the_banner(
@@ -1675,7 +1672,7 @@ def test_a_2027_run_on_2026_values_opens_the_digest_with_the_banner(
     code, out = alert_env.run(capsys, "--week1", "2026-09-09", "--injuries",
                               str(_injuries_file(alert_env.tmp)))
     assert code == 1
-    body = alert_env.sent_calls[0][2]
+    body = alert_env.job_calls[0]["body"]
     assert body.startswith("!! STALE SEASON VALUES - this run is for the 2027 "
                            "season (by today's date, 2027-09-15), but:")
     head = body.split("\n\n")[0]
@@ -1693,7 +1690,7 @@ def test_the_banner_rides_on_a_capture_failure_too(alert_env, capsys,
     _on(monkeypatch, (2027, 9, 15))
     alert_env.fail_capture(SessionExpired("CBS served its login page"))
     code, _out = alert_env.run(capsys, "--week1", "2026-09-09")
-    body = alert_env.sent_calls[0][2]
+    body = alert_env.job_calls[0]["body"]
     assert code == 1
     assert body.startswith("!! STALE SEASON VALUES")
     assert "CAPTURE FAILED" in body
@@ -1705,7 +1702,7 @@ def test_next_seasons_week1_in_a_january_run_is_from_another_season(
     _on(monkeypatch, (2027, 1, 12))
     code, _out = alert_env.run(capsys, "--week1", "2027-09-08", "--injuries",
                                str(_injuries_file(alert_env.tmp)))
-    body = alert_env.sent_calls[0][2]
+    body = alert_env.job_calls[0]["body"]
     assert code == 1
     assert body.startswith("!! SEASON VALUES FROM ANOTHER SEASON - this run is "
                            "for the 2026 season")
@@ -1718,7 +1715,7 @@ def test_without_week1_only_the_profile_is_checked(alert_env, capsys,
     _on(monkeypatch, (2027, 9, 15))
     code, _out = alert_env.run(capsys, "--injuries",
                                str(_injuries_file(alert_env.tmp)))
-    head = alert_env.sent_calls[0][2].split("\n\n")[0]
+    head = alert_env.job_calls[0]["body"].split("\n\n")[0]
     assert code == 1
     assert "league profile" in head and "week-1 date" not in head
 

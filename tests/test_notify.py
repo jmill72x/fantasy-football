@@ -156,59 +156,26 @@ def test_a_missing_security_binary_is_not_a_missing_entry(monkeypatch):
     assert "no Keychain entry" not in str(exc.value)
 
 
-# --------------------------------------------------------- tap-to-claim actions
+# ---------------------------------------------------------- tap-to-claim links
 #
-# ntfy renders up to three tap buttons. Jeff's waiver targets get one each,
-# deep-linking to CBS with the add already staged, so a claim can be made
-# from the phone instead of from a terminal.
+# Jeff's waiver targets get a link each, in the Feed and in Discord, opening
+# CBS with the add already staged, so a claim can be made from the phone.
 
-def test_a_league_url_becomes_a_view_action():
-    from sffl.notify import _actions_header
-    h = _actions_header([("ADD Foo", "https://stripesfantasyfootballleague."
-                          "football.cbssports.com/stats/stats-main?default_add=RB:1")])
-    assert h.startswith("view, ADD Foo, https://stripesfantasyfootballleague")
+_LEAGUE = "https://stripesfantasyfootballleague.football.cbssports.com/x"
 
 
-def test_an_off_league_url_is_dropped_entirely():
-    # An action is a thing Jeff TAPS on his phone. An attacker-chosen URL
-    # here is a phishing link delivered by his own tooling.
-    from sffl.notify import _actions_header
-    assert _actions_header([("Click", "https://evil.example.com/phish")]) is None
+def test_only_a_league_url_is_offered():
+    # A link is a thing Jeff TAPS on his phone. An attacker-chosen URL here is
+    # a phishing link delivered by his own tooling.
+    assert notify._allowed_actions(
+        [("ADD Foo", _LEAGUE), ("Click", "https://evil.example.com/phish")]
+    ) == [("ADD Foo", _LEAGUE)]
+    assert notify._allowed_actions(None) == []
 
 
-def test_a_comma_in_a_label_cannot_forge_a_second_action():
-    """Labels come from CBS player names - remote data.
-
-    The header format is `view, <label>, <url>`, semicolon-separated. A comma
-    or semicolon inside a label would split it into extra FIELDS and forge a
-    second button pointing wherever the attacker chose. The label may still
-    CONTAIN attacker text - it is displayed, not followed - so what is
-    asserted is structural: exactly one action, exactly three fields, and the
-    URL field is the vetted league one.
-    """
-    from sffl.notify import _actions_header
-    h = _actions_header([("A, view, X, https://evil.example.com",
-                          "https://stripesfantasyfootballleague.football."
-                          "cbssports.com/x")])
-    assert h.count(";") == 0, "label split the header into two actions"
-    fields = h.split(",")
-    assert len(fields) == 3, "expected exactly view/label/url, got %r" % fields
-    assert fields[0].strip() == "view"
-    assert fields[2].strip().startswith(
-        "https://stripesfantasyfootballleague.football.cbssports.com/")
-
-
-def test_at_most_three_actions_are_sent():
-    from sffl.notify import MAX_ACTIONS, _actions_header
-    base = "https://stripesfantasyfootballleague.football.cbssports.com/x"
-    h = _actions_header([("A%d" % i, base) for i in range(6)])
-    assert h.count("view,") == MAX_ACTIONS
-
-
-def test_no_actions_sets_no_header_value():
-    from sffl.notify import _actions_header
-    assert _actions_header(None) is None
-    assert _actions_header([]) is None
+def test_at_most_three_links_are_offered():
+    assert len(notify._allowed_actions(
+        [("A%d" % i, _LEAGUE) for i in range(6)])) == notify.MAX_ACTIONS == 3
 
 
 # ------------------------------------------------------------- Discord feed
@@ -275,7 +242,7 @@ def test_send_discord_dry_run_passes_flag():
 
 
 def test_send_discord_drops_non_league_actions():
-    # The same rule as ntfy's buttons, through the same filter: a link in
+    # The same rule as the Feed's links, through the same filter: a link in
     # the alert is a thing Jeff taps, so only the league's own https pages
     # are offered. The off-site link and the plain-http one both vanish.
     run = _FakeRunner()
@@ -518,7 +485,7 @@ def test_two_events_with_the_same_words_are_two_alerts(
 
 
 @pytest.mark.parametrize("discord_word", ["posted", "off"])
-def test_exit_1_sends_ntfy_with_its_buttons_and_no_second_discord_post(
+def test_exit_1_sends_the_fixed_ntfy_and_no_second_discord_post(
         legs, command, discord_word):
     # "posted" is every alert until the Discord switch; "off" is one no
     # device took, or a critical one. Neither is a failure of this run.
@@ -526,9 +493,11 @@ def test_exit_1_sends_ntfy_with_its_buttons_and_no_second_discord_post(
     command(1, _answer(discord=discord_word))
     assert _deliver() == []
     (args, kwargs), = ntfy.calls
-    # The very ntfy that went out before: no links line, no time added.
-    assert args == ("stub-topic", "SFFL Tuesday", "the digest • here")
-    assert kwargs == {"dry_run": False, "actions": _ACTIONS}
+    assert args == (
+        "stub-topic", "SFFL Tuesday",
+        "Your waiver digest is ready. JarvisOS may not have reached your phone. "
+        "All of it is in the log on the mini.")
+    assert kwargs == {"dry_run": False}
     assert discord.calls == []
 
 
@@ -538,6 +507,99 @@ def test_a_discord_post_the_command_lost_is_a_problem_but_not_retried(
     command(1, _answer(discord="failed"))
     assert _deliver() == ["its Discord post failed"]
     assert len(ntfy.calls) == 1 and discord.calls == []
+
+
+def test_the_ntfy_says_when_jarvisos_reached_the_phone_too(legs, command):
+    # A critical alert goes both ways for now.
+    command(1, _answer(discord="off", reached=True))
+    _deliver(severity="critical")
+    assert "JarvisOS sent it to your phone too." in legs[0].calls[0][0][2]
+
+
+_LOG = "All of it is in the log on the mini."
+
+
+@pytest.mark.parametrize("code,found,where", [
+    (1, dict(discord="off", feed="kept"), "All of it is in the Feed in JarvisOS."),
+    (1, dict(discord="off", feed="cut"),
+     "The start of it is in the Feed in JarvisOS, and all of it is in the log "
+     "on the mini."),
+    (1, dict(discord="off", feed="lost"), _LOG),
+    (1, dict(discord="posted", feed="unknown"), _LOG),
+    (1, dict(discord="off", feed=["kept"]), _LOG),
+    # Not an answer to go by: the log is the one place it surely is.
+    (0, dict(discord="off", feed="kept"), _LOG),
+    (2, dict(feed="kept"), _LOG),
+])
+@pytest.mark.parametrize("reached", [True, False])
+def test_the_ntfy_says_where_the_whole_text_is(legs, command, code, found,
+                                               where, reached):
+    command(code, _answer(reached=reached, **found))
+    _deliver(severity="critical")
+    assert legs[0].calls[0][0][2].endswith("phone%s. %s" % (
+        " too" if reached else "", where))
+
+
+def test_without_an_answer_the_ntfy_names_the_log(legs):
+    _deliver()                              # no such command
+    assert legs[0].calls[0][0][2].endswith(
+        "JarvisOS may not have reached your phone. " + _LOG)
+
+
+_KINDS = ["tuesday", "friday", "sunday", "lineup-fix", "digest-failed",
+          "collect-failed", "season-sweep", "cbs-signed-out"]
+
+
+@pytest.mark.parametrize("kind", _KINDS + ["a-new-one"])
+@pytest.mark.parametrize("reached", [True, False])
+def test_the_ntfy_never_holds_the_alerts_own_text(kind, reached):
+    title, body = notify.fallback_words(kind, "SENTINEL-4C https://x.test/a",
+                                        reached)
+    assert title.startswith("SFFL") and "log on the mini" in body
+    assert "SENTINEL" not in title + body
+    assert "http" not in title + body and "www." not in title + body
+    (title + body).encode("ascii")          # the title is an HTTP header
+    assert (kind in notify._FALLBACK) is (kind != "a-new-one")
+
+
+@pytest.mark.parametrize("title,kept", [
+    ("SFFL Friday", True),
+    ("SFFL Saturday game day", True),
+    ("SFFL Sunday: digest failed", True),
+    ("SFFL Thursday game day: digest failed", True),
+    ("SFFL Friday https://x.test", False),
+    ("SFFL Friday\n", False),
+    ("SFFL Friday: Madeup Player is out", False),
+])
+def test_the_ntfy_names_the_digest_by_its_own_title(title, kept):
+    # These two kinds replace the day's own, so only the title says which.
+    for kind in ("lineup-fix", "digest-failed"):
+        assert (notify.fallback_words(kind, title)[0] == title) is kept
+
+
+def test_what_reaches_ntfy_has_no_link_and_no_button(monkeypatch):
+    # The whole way to the request itself. No command, so ntfy must go.
+    asked = []
+
+    class Answer(object):
+        def read(self):
+            return b""
+
+    monkeypatch.setattr(notify, "topic_from_keychain", lambda: "stub-topic")
+    monkeypatch.setattr(notify, "send_discord", _Leg())
+    monkeypatch.setattr(notify.urllib.request, "urlopen",
+                        lambda req, timeout: asked.append(req) or Answer())
+    _deliver()
+    req, = asked
+    assert sorted(req.headers) == ["Priority", "Title"]
+    assert req.headers["Title"] == "SFFL Tuesday"
+    assert b"http" not in req.data and b"the digest" not in req.data
+
+
+def test_a_blank_alert_sends_no_ntfy(legs):
+    assert notify.deliver("sunday", "SFFL Sunday", " \n")[1] == (
+        "ntfy: empty alert body - there is nothing to read")
+    assert legs[0].calls == []
 
 
 _NOT_SURE = "job-alert exited 0 but did not say ntfy can stay home"
@@ -658,7 +720,7 @@ def test_a_blank_body_never_reaches_the_command(legs, command):
     command(0, _told())
     for blank in ("", " \n\t"):
         answer = notify.job_alert("sunday", "t", blank, actions=_ACTIONS)
-        assert answer == (False, False, "empty alert body", False)
+        assert answer == notify.JobAlert(False, False, "empty alert body")
     assert not (command.dir / "argv").exists()
 
 
@@ -666,8 +728,8 @@ def test_job_alert_errors_never_quote_the_body(legs):
     # A lone surrogate cannot be encoded, and that error's own text would
     # quote the string around it.
     answer = notify.job_alert("sunday", "t", "SENTINEL-4C \ud800")
-    assert answer == (False, False,
-                      "job-alert could not run (UnicodeEncodeError)", False)
+    assert answer == notify.JobAlert(
+        False, False, "job-alert could not run (UnicodeEncodeError)")
 
 
 @pytest.mark.parametrize("code,found,ntfy_down,sent", [

@@ -319,8 +319,11 @@ def alert_env(tmp_path, monkeypatch):
     monkeypatch.setattr("sffl.notify.topic_from_keychain",
                         lambda *a, **k: "stub-topic")
     monkeypatch.setattr("sffl.notify.send_discord", lambda *a, **k: False)
-    monkeypatch.setattr("sffl.notify.job_alert",
-                        lambda *a, **k: JobAlert(False, True, None))
+    jobs = []
+    monkeypatch.setattr(
+        "sffl.notify.job_alert",
+        lambda kind, title, body, **k: (jobs.append({"body": body})
+                                        or JobAlert(False, True, None)))
 
     state = {
         "group_errors": {},
@@ -340,6 +343,7 @@ def alert_env(tmp_path, monkeypatch):
     class _Env(object):
         tmp = tmp_path
         sent_calls = sent.calls
+        job_calls = jobs
 
         def fail_group(self, name, exc):
             state["group_errors"][name] = exc
@@ -384,7 +388,7 @@ def test_the_degraded_banner_is_in_the_pushed_body_not_only_on_stdout(
     alert_env.fail_group("K", CaptureError("K page returned a 404"))
     alert_env.run(capsys)
     assert len(alert_env.sent_calls) == 1
-    pushed_body = alert_env.sent_calls[0][2]
+    pushed_body = alert_env.job_calls[0]["body"]
     assert "PROJECTIONS DEGRADED" in pushed_body
     assert "K page returned a 404" in pushed_body
 
@@ -619,7 +623,7 @@ def test_a_residual_projection_duplicate_is_loud_and_degrades_the_run(
     # stdout - see test_the_degraded_banner_is_in_the_pushed_body... above
     # for the same requirement on a group-capture failure.
     assert len(alert_env.sent_calls) == 1
-    pushed_body = alert_env.sent_calls[0][2]
+    pushed_body = alert_env.job_calls[0]["body"]
     assert "residual projection duplicate" in pushed_body
     assert "Ladd McConkey" in pushed_body
 
@@ -795,7 +799,7 @@ def test_two_rows_sharing_the_same_id_are_still_a_loud_residual_collision(
     assert "Ladd McConkey" in out
     assert "BEST LINEUP" in out
     assert len(alert_env.sent_calls) == 1
-    assert "residual projection duplicate" in alert_env.sent_calls[0][2]
+    assert "residual projection duplicate" in alert_env.job_calls[0]["body"]
 
 
 
@@ -981,8 +985,8 @@ def test_one_groups_total_id_loss_is_named_and_the_others_are_not(
     assert "TQB:" not in coverage_block
     assert "DST:" not in coverage_block
     assert len(alert_env.sent_calls) == 1
-    assert "ID COVERAGE LOST" in alert_env.sent_calls[0][2]
-    assert "K: 0 of 3 row(s) carried an id" in alert_env.sent_calls[0][2]
+    assert "ID COVERAGE LOST" in alert_env.job_calls[0]["body"]
+    assert "K: 0 of 3 row(s) carried an id" in alert_env.job_calls[0]["body"]
 
 
 def test_a_single_missed_row_is_not_reported_as_id_coverage_lost(
@@ -1027,7 +1031,7 @@ def test_a_roster_row_whose_id_and_name_find_different_projections_is_reported(
     assert ("  - Ladd McConkey (WR): id -> Ja'Marr Chase (WR, CIN), "
             "name -> Ladd McConkey (WR, LAC)") in out
     assert len(alert_env.sent_calls) == 1
-    assert "ROSTER ID AND NAME DISAGREE" in alert_env.sent_calls[0][2]
+    assert "ROSTER ID AND NAME DISAGREE" in alert_env.job_calls[0]["body"]
 
 
 def test_the_unmodified_fixtures_report_no_id_name_disagreement(

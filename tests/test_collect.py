@@ -419,7 +419,10 @@ def test_a_failure_goes_to_jarvisos_first_and_exits_1(
     (kind, title, body, severity), = jobs
     assert (kind, severity) == ("collect-failed", "info")
     assert body.startswith("The digest went out; copying")
-    assert sent == [(c, title, body) for c in channels]
+    ntfy = sffl.notify.fallback_words("collect-failed", title)
+    assert "FAILED" not in ntfy[0] and "archive" not in ntfy[1]
+    assert sent == [(c,) + (ntfy if c == "ntfy" else (title, body))
+                    for c in channels]
 
 
 @pytest.mark.parametrize("extra,first", [

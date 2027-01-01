@@ -760,6 +760,8 @@ def _tell_once(key, about, title, words, always=False, **also):
 
     problems = None
     if offseason.load_done().get(key) != about or always:
+        # All of it, for the log: the ntfy may send Jeff there.
+        print("NOTE: %s. %s" % (title, words))
         problems = deliver("collect-failed", title, words, severity="info")
     if not problems:
         _note_down(**dict(also, **{key: about}))
@@ -4115,15 +4117,14 @@ def _cmd_alert(args):
         body = body + "\n\n" + "\n".join(dis_banner)
 
     # At the TOP, unlike the banners above, and on every path (a capture
-    # failure included): every number in the digest rests on these values,
-    # and the first lines are what the phone's notification shows.
+    # failure included): every number in the digest rests on these values.
     if season_mismatches:
         body = "\n".join(season_mod.banner(season_mismatches)) + "\n\n" + body
 
     print(body)
 
-    # TAP-TO-CLAIM. Each waiver target gets a link - an ntfy button, a line
-    # in the JarvisOS Feed and in Discord - that opens CBS with the add
+    # TAP-TO-CLAIM. Each waiver target gets a link - a line in the JarvisOS
+    # Feed and in Discord, never in the ntfy - that opens CBS with the add
     # ALREADY STAGED (`?default_add=<POS>:<id>`, `sffl claim`'s URL), so the
     # claim can be made from the phone instead of from a terminal. Only
     # targets CBS gave us an id for: without one the link cannot stage

@@ -28,13 +28,30 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2458` passed
+- full_suite: `2540` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## OUTPUT/ HAS A GUARD AND THE NTFY IS FIXED WORDS 2027-01-01: built on `john/output-guard-0101`
+
+Findings 4 and 10 of Ultron's January audit.
+
+- **`tests/test_output_guard.py`** reads every file of `output/` from git's index, so a staged
+  render is checked before its commit. It allows only our own layout (columns, kinds of value,
+  prose, and EST$ falling with MY$), so a vendor's column fails whatever it is called, and so does
+  a new one of ours until someone checks it and adds it there. All 13 tracked files pass.
+- **What it can't see** is in its docstring, mainly a vendor's numbers under our own headings. A
+  renderer that reads a new source still needs a person.
+- **The fallback ntfy** (`notify.fallback_words`) says which digest it was, whether JarvisOS
+  reached the phone, and where to read it: the Feed when `job-alert` says `feed: "kept"`, else the
+  log on the mini. No digest text, link or button.
+  The way through JarvisOS is unchanged. Not verified live: nothing was sent.
+- **The cost:** if neither JarvisOS nor Discord takes a digest, its text stays in that day's log.
+  The ntfy counts as sent, so no second one is made.
 
 ## A DIGEST THAT FAILS SAYS SO, AND ONE PER KICKOFF WINDOW 2026-12-31: in main (2d54c7e) (board 4e4ff354)
 
@@ -1552,7 +1569,8 @@ vendor rank, tier or note column in any of the 13:
 - AVG is the closest thing to vendor content (vendor stat projections through our scoring
   and curves). It's derived, and Jeff's "derived from our model" covers it.
 
-**Every new render needs the same check before it's staged:** a new column or a new
+**Every new render gets this check from `tests/test_output_guard.py` since 2027-01-01** (stage
+it, then run that test; its docstring says what still needs a person): a new column or a new
 source (a vendor's auction value, ADP or rank shown beside ours) would go public on the
 next commit. All files are under 600 KB, well inside the planned 1 MB blob limit; a
 17-page PDF is about 0.6 MB, so one render a season is no size problem.
@@ -2075,7 +2093,7 @@ scheduled ntfy alerts (Friday and Sunday at merge; a Tuesday run was added 2026-
 - **2026-09-16, the Tuesday job** (`com.sffl.alert.tuesday`, 16:45, when drop/add
   opens). It carries the claim advice: the bye list, the top 3 trade targets (moved off
   Friday), and waiver targets ranked by marginal lineup gain, each with the drop that
-  pays for it and an ntfy ADD button that opens CBS with the add staged.
+  pays for it and an ADD link that opens CBS with the add staged.
 - **2026-10-02, Friday waiver targets and stale intel.** Friday carries waiver targets
   too, each tagged with its own CBS clear date; Sunday has none. Intel older than 7 days
   is hidden from the digest, with the hidden count printed; official-report rows and

@@ -206,8 +206,12 @@ for the three digests and for a failed collection:
    gets the whole digest, one `ADD <player>: <url>` line per claim link and a last line
    `Sent <date, time>` (it takes the same words within ten minutes for one alert). The
    lock screen shows a fixed title for the kind; the digest is in the Feed, a tap away.
-2. **ntfy, with its ADD buttons, unless the command exited 0 and its JSON line says
-   `"send_ntfy": false`.** A missing command, a crash, 120 seconds without an answer or an
+2. **ntfy, unless the command exited 0 and its JSON line says `"send_ntfy": false`.**
+   Since 2027-01-01 it is fixed words (`notify.fallback_words`): which alert it was, whether
+   JarvisOS reached the phone, and where to read it: the Feed when the command says that it
+   has it, else the log on the mini (`logs/alert-<kind>.log`; `logs/gameday.log` for an extra
+   game-day digest, `logs/cbs-login.log` for a sign-in or January sweep alert). It never carries the digest, a link or a button, so an ntfy
+   with a link is not ours. A missing command, a crash, 120 seconds without an answer or an
    exit 0 without that line all send it.
 3. **#john-madden** is the command's job: while Discord is on it posts there itself (and
    exits 1, so ntfy goes too). `deliver` posts there only when the command's JSON line
@@ -281,6 +285,8 @@ itself never ran**, or it was stopped by a restart. The exception: the internet 
 Then no channel takes the digest, and the job makes a new one after 5, 10 and 20 minutes
 (`the digest could not leave the mini` in the `.err`). After the last,
 `ERROR: the digest never left the mini` stays in the `.err` and the text in the `.log`.
+An ntfy counts as sent although it holds none of the text, so after one there are no
+retries: read the digest where it says, in the Feed or the log.
 
 Check:
 ```
@@ -639,14 +645,13 @@ The four reasons are `POSITION_NOT_CAPTURED`, `PROJECTION_PAGE_FAILED`,
 `PROJECTION_MISSING` and `ROSTER_NAME_AMBIGUOUS` in `src/sffl/alert.py`, which carries the
 full rationale for keeping them distinct.
 
-## "The ADD button opened a plain player list"
+## "The ADD link opened a plain player list"
 
 Each waiver target in the Tuesday and Friday digests carries an ADD link that opens CBS
 with the add already staged (`?default_add=<POS>:<id>`): a line at the end of the digest in
-the JarvisOS Feed, a button when it came by ntfy. Two things to know on the
-phone:
+the JarvisOS Feed. Two things to know on the phone:
 
-- **If it lands on a plain player list, tap the button again.** You were probably not
+- **If it lands on a plain player list, tap the link again.** You were probably not
   logged in: CBS sent you through its login page and lost the staged add on the way. The
   second tap goes straight through on the session you now have.
 - **The staged add sits in the collapsed TRANSACTION DETAILS bar** at the bottom of the

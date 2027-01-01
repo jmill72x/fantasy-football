@@ -1099,6 +1099,15 @@ def test_copies_that_break_off_on_the_last_morning_are_said(monkeypatch):
         + LAST)[-1])
 
 
+def test_a_note_is_in_the_log_before_it_goes_out(monkeypatch, capsys):
+    # The backup push can send Jeff to the log for it (`sffl.notify`).
+    monkeypatch.setattr("sffl.notify.deliver",
+                        lambda *a, **kw: said.append(capsys.readouterr().out))
+    said = []
+    cli._tell_once("said", "x", "A title", "All the words.")
+    assert said == ["NOTE: A title. All the words.\n"]
+
+
 # A failure on the mini itself is not a backup's (board 1b263a12).
 
 def _damage(january, week, day="2027-01-13"):

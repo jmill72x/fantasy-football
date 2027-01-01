@@ -7,8 +7,8 @@ exports
 
 # Generated cheatsheets (Excel + PDF) in output/ ARE tracked since 2026-10-30
 # (Jeff: keep persistent copies of prior work). They carry only model-derived
-# values (MY$, EST$, tier, AVG in league scoring, ranks by MY$) - check every
-# new one for vendor columns before staging it.
+# values (MY$, EST$, tier, AVG in league scoring, ranks by MY$). Stage a new
+# one, then run tests/test_output_guard.py: it fails on any other column.
 # The 2026-08-04 layout POC prints FantasyPros' own K/DST auction values
 # (its THEIR$ column) and their K/DST order: licensed, never committed.
 output/sffl-cheatsheet-poc.pdf

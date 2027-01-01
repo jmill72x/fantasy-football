@@ -5,6 +5,10 @@ Jarvis toolkit's `job-alert`, and ntfy whenever that does not exit 0.
 Discord is the command's job now; `send_discord` stays for a command that
 is missing or cannot run.
 
+THE NTFY IS FIXED WORDS WITH NO LINK (since 2027-01-01, `fallback_words`).
+ntfy.sh is somebody else's server, and none of Jeff's notifiers sends a link
+there, so one that does is a forgery.
+
 The topic is a secret - anyone holding it can push to Jeff's phone - so it
 lives in the login Keychain and never in this public repo. `dry_run` is the
 seam every ntfy test uses; nothing here is exercised against the network.
@@ -137,25 +141,22 @@ def topic_from_keychain(account=KEYCHAIN_ACCOUNT):
         % (account, proc.returncode, _CREATE_CMD % account, detail))
 
 
-# ntfy renders at most three tap actions per notification, and silently
-# drops the rest - so callers must hand over the three that matter, already
-# ranked, rather than everything they have.
+# The Feed and Discord get at most three links, so callers must hand over the
+# three that matter, already ranked, rather than everything they have.
 MAX_ACTIONS = 3
 
 
 def _allowed_actions(actions):
     """[(clean_label, url)] for the actions that may be offered at all.
 
-    ntfy's buttons and Discord's link lines both come from here, so the two
+    The Feed's and Discord's link lines both come from here, so the two
     channels can never disagree about what is safe to tap. URLs are accepted
     only when they point at the league host over https - an action is a
     thing Jeff taps on his phone, so an attacker-chosen URL here is a
     phishing link delivered by his own tooling. Labels are sanitised rather
     than trusted, because they are built from CBS player names, which are
-    remote data: a comma or semicolon would split ntfy's header (see
-    `_actions_header`), and a line break would forge an extra line in the
-    Discord post. A label with nothing left after that is dropped, action
-    and all.
+    remote data: a line break would forge an extra line in the post. A label
+    with nothing left after that is dropped, action and all.
     """
     out = []
     for label, url in (actions or [])[:MAX_ACTIONS]:
@@ -168,29 +169,57 @@ def _allowed_actions(actions):
     return out
 
 
-def _actions_header(actions):
-    """ntfy `Actions` header value for [(label, url)], or None.
+# The digests' own titles (`sffl.cli`, `sffl.last_resort`): they say which one
+# it was, and hold no word from a page.
+_DIGEST_TITLE = re.compile(
+    r"SFFL (?:Tuesday|Friday|Sunday|"
+    r"(?:Wednesday|Thursday|Friday|Saturday) game day)(?:: digest failed)?")
 
-    Format is `view, <label>, <url>` per action, semicolon-separated. A LABEL
-    CONTAINING A COMMA OR SEMICOLON WOULD SPLIT THE HEADER and forge extra
-    actions, which is one of the reasons every action is vetted by
-    `_allowed_actions` before it gets here.
+# --kind -> (the ntfy's title when the alert's own is not a digest's, its news).
+_FALLBACK = {
+    "tuesday": ("SFFL Tuesday", "Your waiver digest is ready."),
+    "friday": ("SFFL Friday", "Your lineup digest is ready."),
+    "sunday": ("SFFL Sunday", "Your game-day digest is ready."),
+    "lineup-fix": ("SFFL lineup", "Your lineup needs a fix before kickoff."),
+    "digest-failed": ("SFFL digest failed", "The digest failed or is missing "
+                      "its advice. Check your team on CBS yourself."),
+    "collect-failed": ("SFFL data", "Something went wrong with the fantasy "
+                       "data copies. Nothing to do at once."),
+    "season-sweep": ("SFFL season numbers",
+                     "There is news of the season's last numbers."),
+    "cbs-signed-out": ("SFFL: CBS is signed out",
+                       "Sign in again before the next digest."),
+}
+
+
+def fallback_words(kind, title, reached=False, feed=None):
+    """(title, body) of the ntfy: which alert, and where to read it.
+
+    FIXED WORDS ONLY, never the alert's own text. Its title is kept only when
+    it is one of the digests' own, letter for letter, because "lineup-fix" and
+    "digest-failed" don't say which day's digest it was. `reached`: JarvisOS's
+    push did land, and this is the second way a critical alert goes for now.
+    `feed`: job-alert's own word for what its Feed holds. Anything but "kept"
+    and "cut" means the log, which Jeff can't read on his phone.
     """
-    return "; ".join("view, %s, %s" % action
-                     for action in _allowed_actions(actions)) or None
+    own, news = _FALLBACK.get(kind, ("SFFL alert", "There is a new alert."))
+    if _DIGEST_TITLE.fullmatch(title or ""):
+        own = title
+    how = ("JarvisOS sent it to your phone too." if reached
+           else "JarvisOS may not have reached your phone.")
+    where = {"kept": "All of it is in the Feed in JarvisOS.",
+             "cut": "The start of it is in the Feed in JarvisOS, and all of "
+                    "it is in the log on the mini.",
+             }.get(feed, "All of it is in the log on the mini.")
+    return own, "%s %s %s" % (news, how, where)
 
 
-def send(topic, title, body, dry_run=False, actions=None):
+def send(topic, title, body, dry_run=False):
     """POST `body` to the topic. Returns True if a request was actually made.
 
     Validated here, not in `topic_from_keychain`, so the guard protects every
-    caller regardless of where the topic came from.
-
-    `actions` is [(label, url)] rendered as tappable buttons on the phone -
-    used to deep-link a waiver claim straight into CBS with the add already
-    staged, so Jeff can act on the digest from the notification instead of
-    getting to a terminal. Silently ignored if empty; see `_actions_header`
-    for why the URLs are restricted to the league host.
+    caller regardless of where the topic came from. `deliver` gives it
+    `fallback_words`, never an alert's own text.
     """
     if not topic:
         raise ValueError("empty ntfy topic - refusing to post nowhere")
@@ -209,12 +238,9 @@ def send(topic, title, body, dry_run=False, actions=None):
             "like the job ran correctly, which is worse than no push at all")
     if dry_run:
         return False
-    headers = {"Title": title, "Priority": "default"}
-    act = _actions_header(actions)
-    if act:
-        headers["Actions"] = act
     req = urllib.request.Request(
-        NTFY_URL % topic, data=body.encode("utf-8"), headers=headers)
+        NTFY_URL % topic, data=body.encode("utf-8"),
+        headers={"Title": title, "Priority": "default"})
     urllib.request.urlopen(req, timeout=30).read()
     return True
 
@@ -249,10 +275,9 @@ def send_discord(title, body, dry_run=False, actions=None,
     anything, so a rehearsal proves the body would be accepted. It returns
     False.
 
-    `actions` are the [(label, url)] ntfy gets as buttons. Discord has no
-    buttons, so each becomes a `<label>: <url>` line after a blank line,
-    which Discord renders as a tappable link. They go through the same
-    `_allowed_actions` vetting, so both channels offer the same links.
+    `actions` are [(label, url)]. Each becomes a `<label>: <url>` line after
+    a blank line, which Discord renders as a tappable link, vetted by
+    `_allowed_actions` as the Feed's are.
 
     THE BODY GOES ON STDIN AS UTF-8 BYTES, not text: launchd sets no LANG,
     so a text-mode pipe would encode with whatever the locale happened to
@@ -318,8 +343,11 @@ JOB_ALERT_TIMEOUT_S = 120
 # would only double it. `problem`: why the command, or its Discord post,
 # failed, or None. "Send your ntfy" on its own is an answer, not a problem.
 # `left`: Discord or a device took it, so it is off the mini, whatever ntfy does.
-JobAlert = collections.namedtuple("JobAlert", "told discord_done problem left",
-                                  defaults=(False,))
+# `reached`: a device took the push. `feed`: what the Feed holds, in the
+# command's word, or None when its answer was not one to go by.
+JobAlert = collections.namedtuple(
+    "JobAlert", "told discord_done problem left reached feed",
+    defaults=(False, False, None))
 
 # The JSON line's `discord` values that mean the command got as far as the
 # Discord step and settled it. "failed" is one: `discord-post` is the same code,
@@ -413,20 +441,23 @@ def job_alert(kind, title, body, severity="warning", actions=None,
         return JobAlert(False, code == 3,
                         None if code == 3 else "job-alert exited %d" % code)
     if code == 0 and found.get("send_ntfy") is False:
-        return JobAlert(True, True, None, True)
+        return JobAlert(True, True, None, True, True)
     discord = found.get("discord")
-    left = discord == "posted" or found.get("reached") is True
-    if code == 1 and discord == "off" and found.get("reached") is not True:
+    reached = found.get("reached") is True
+    left = discord == "posted" or reached
+    if code == 1 and discord == "off" and not reached:
         # A push was due and no device took it. Its own line in the log, so
         # the runs that ntfy saved can be counted before ntfy is retired.
         # Not printed while Discord is on: no push is even tried then.
         print("\n[JarvisOS reached no device]")
     if code == 1 and discord in _DISCORD_SETTLED:
         return JobAlert(False, True, "its Discord post failed"
-                        if discord == "failed" else None, left)
+                        if discord == "failed" else None, left, reached,
+                        str(found.get("feed")))
     return JobAlert(False, False, "job-alert exited %d%s" % (
         code, " with no answer" if not found
-        else " but did not say ntfy can stay home" if code == 0 else ""), left)
+        else " but did not say ntfy can stay home" if code == 0 else ""), left,
+        reached)
 
 
 def deliver(kind, title, body, severity="warning", actions=None,
@@ -438,7 +469,7 @@ def deliver(kind, title, body, severity="warning", actions=None,
     digests and for a failed collection alike:
 
     1. `job_alert`. Told: done, and neither ntfy nor Discord is touched.
-    2. Otherwise ntfy, with its tap buttons, exactly as before JarvisOS.
+    2. Otherwise ntfy: fixed words that name the alert (`fallback_words`).
     3. And #john-madden, only when the command did not deal with it.
 
     Each step's failure is caught and none skips the next. A problem makes
@@ -479,8 +510,10 @@ def deliver(kind, title, body, severity="warning", actions=None,
     # OSError covers `urllib.error.URLError`; HTTPException is ntfy.sh's
     # answer cut short or garbled, which is NOT an OSError.
     try:
-        sent = send(topic_from_keychain(), title, body, dry_run=dry_run,
-                    actions=actions)
+        if not body or not body.strip():
+            raise ValueError("empty alert body - there is nothing to read")
+        words = fallback_words(kind, title, job.reached, job.feed)
+        sent = send(topic_from_keychain(), *words, dry_run=dry_run)
         if sent:
             on_sent()
         print("\n[%s]" % ("sent" if sent else "dry run - nothing sent"))
