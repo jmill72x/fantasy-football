@@ -1,6 +1,10 @@
-"""Compose the push message. PURE - no I/O, no network, no clock.
+"""Compose the digest. PURE - no I/O, no network, no clock.
 
-EVERY WORD THE PHONE SHOWS IS BUILT HERE, so this is the piece that must be
+WHAT THE DIGEST SAYS IS DECIDED HERE, as blocks of plain text, which the log
+and the terminal print. JarvisOS gets the same blocks with tables, drawn by
+`sffl.feed_text`.
+
+EVERY WORD THE PHONE SHOWS STARTS HERE, so this is the piece that must be
 exhaustively tested. `claude -p` fetches the injury feed but writes none of
 this text; see ops/fetch_injuries.sh.
 
@@ -117,6 +121,15 @@ from sffl.identity import normalize_name
 # data file. `why` carries the reason for None (one of the reason constants
 # above), or None when he was scored.
 BoardRow = namedtuple("BoardRow", "name pos team points status why on_bye")
+
+# A line of the lineup or the bench. `slot` is the position on the bench, `name`
+# None for an open slot, `points` as printed (None: not scored), `notes` words.
+Row = namedtuple("Row", "slot name points notes")
+
+# One part of a digest: its name, its lines of plain text, and for some the
+# values behind them, which `sffl.feed_text` draws as a table. `compose` is
+# every block's lines, in order.
+Block = namedtuple("Block", "name lines data", defaults=(None,))
 
 # The rostered players whose game has started, so CBS moves none of them
 # (`sffl.gameday.read_locks`). `keys` is a set of (name, pos, team), under the
@@ -375,8 +388,8 @@ def _official_week_note(week, played, injury_error, earlier=False):
     return " (week %d report)" % week
 
 
-def _report_line(r):
-    """One feed row. `source` and `reported_date` always travel with it."""
+def _report_text(r):
+    """What one feed row says of the player, without his name or its source."""
     bits = []
     status = _status_text(r)
     if status:
@@ -388,10 +401,21 @@ def _report_line(r):
     # NOT "no detail" - that reads as "nothing to report about this player",
     # i.e. as health, when what actually happened is that the row arrived
     # carrying no information at all. Say which.
-    return "  - %s (%s) %s %s" % (
-        r.name, r.team or "?",
-        " / ".join(bits) or "row carried no status, practice, or detail",
-        _provenance(r))
+    return " / ".join(bits) or "row carried no status, practice, or detail"
+
+
+def _report_line(r):
+    """One feed row. `source` and `reported_date` always travel with it."""
+    return "  - %s (%s) %s %s" % (r.name, r.team or "?", _report_text(r),
+                                  _provenance(r))
+
+
+def _change_text(r):
+    """A change row's words: from what, to what, and when."""
+    return "%s -> %s, since %s%s" % (
+        r.previous_status or "unknown", _status_text(r) or "unknown",
+        r.status_since or "date unknown",
+        " - %s" % r.detail if r.detail else "")
 
 
 def _change_line(r):
@@ -403,12 +427,8 @@ def _change_line(r):
     travel with the row so nothing the record knows is lost by leading with
     the change instead of the static status.
     """
-    detail = " - %s" % r.detail if r.detail else ""
-    return "  - %s (%s): %s -> %s, since %s%s %s" % (
-        r.name, r.team or "?", r.previous_status or "unknown",
-        _status_text(r) or "unknown",
-        r.status_since or "date unknown", detail,
-        _provenance(r))
+    return "  - %s (%s): %s %s" % (r.name, r.team or "?", _change_text(r),
+                                   _provenance(r))
 
 
 def _is_changed(r):
@@ -579,7 +599,8 @@ def _start_sit_diff(lineup_result, current_starters, sidelined, unevaluated,
 
 
 def _bench_block(roster_board, lineup_result, marks):
-    """The rostered players the optimal lineup did NOT start, with their points.
+    """The rostered players the optimal lineup did NOT start, with their points:
+    (lines, the same as `Row`s).
 
     Keyed on `(normalize_name, pos, team)` - the same triple
     `_start_sit_diff` uses, and for the same reproduced reason: a name-only
@@ -608,26 +629,37 @@ def _bench_block(roster_board, lineup_result, marks):
     if not bench:
         out.append("  none - all %d rostered players are starting."
                    % len(roster_board))
-        return out
+        return out, []
 
-    scored = sorted((r for r in bench if r.points is not None),
-                    key=lambda r: -r.points)
-    unscored = [r for r in bench if r.points is None]
-    for r in scored:
-        note = "  (%s)" % r.status if r.status else ""
-        if getattr(r, "on_bye", False):
-            # A bye is a real 0.00, not a missing projection. Saying so stops
-            # the reader diagnosing a data problem that is not there.
-            note = "  BYE" + note
-        mark = marks.get(_norm((r.name, r.pos, r.team)))
-        if mark:
-            note = "  " + mark + note
-        out.append("  %-6s %-20s %6.2f%s" % (r.pos or "?", r.name, r.points, note))
-    for r in unscored:
-        why = _BENCH_REASONS.get(r.why, r.why or "not scored")
-        out.append("  %-6s %-20s %6s  - %s"
-                   % (r.pos or "?", r.name, "--", why))
-    return out
+    rows = []
+    for r in sorted((r for r in bench if r.points is not None),
+                    key=lambda r: -r.points):
+        # A bye is a real 0.00, not a missing projection. Saying so stops
+        # the reader diagnosing a data problem that is not there.
+        notes = [n for n in (marks.get(_norm((r.name, r.pos, r.team))),
+                             "BYE" if getattr(r, "on_bye", False) else None,
+                             "(%s)" % r.status if r.status else None) if n]
+        rows.append(Row(r.pos or "?", r.name, "%.2f" % r.points, notes))
+    for r in bench:
+        if r.points is None:
+            rows.append(Row(r.pos or "?", r.name, None,
+                            [_BENCH_REASONS.get(r.why, r.why or "not scored")]))
+    for r in rows:
+        out.append("  %-6s %-20s %6s%s" % (
+            r.slot, r.name, r.points or "--",
+            "".join("  " + n for n in r.notes) if r.points
+            else "  - " + r.notes[0]))
+    return out, rows
+
+
+def clears(avail):
+    """When a waiver target can be had, in a word or two for a table."""
+    tag = _avail_tag(avail).strip()
+    if tag.startswith("free agent"):
+        return "now"
+    if tag.startswith("waivers, clears "):
+        return tag[len("waivers, clears "):]
+    return "waivers" if tag else "?"
 
 
 def _avail_tag(avail):
@@ -665,20 +697,34 @@ def _unchecked_lines(names):
                ", ".join(names[:3]) + (" and more" if names[3:] else ""))]
 
 
-def compose(kind, roster_age_days, reports, lineup_result, sidelined,
-            capture_error=None, current_starters=None,
-            unevaluated_starters=None, injury_error=None,
-            injuries_age_minutes=None, projections_capture_error=None,
-            roster_board=None, week_mismatch=None, stale_projections=None,
-            projections_age_hours=None, trade_targets=None, trade_error=None,
-            starters_on_bye=None, next_week=None, next_bye=None,
-            next_week_holes=None, waiver_targets=None, waiver_error=None,
-            stale_intel_dropped=0, injury_source_notes=None,
-            official_week=None, official_week_played=False,
-            official_week_earlier=False, roster_unreadable=False,
-            starters_set=None, signed_out=False, game_day=None,
-            locked=None, waiver_unchecked=(), waiver_blocked=False):
-    """The full digest text for one run.
+def plain(blocks):
+    """The digest as the log and the terminal show it."""
+    return "\n".join(line for block in blocks for line in block.lines)
+
+
+def compose(*args, **kwargs):
+    """`compose_blocks`, as plain text."""
+    return plain(compose_blocks(*args, **kwargs))
+
+
+def compose_blocks(kind, roster_age_days, reports, lineup_result, sidelined,
+                   capture_error=None, current_starters=None,
+                   unevaluated_starters=None, injury_error=None,
+                   injuries_age_minutes=None, projections_capture_error=None,
+                   roster_board=None, week_mismatch=None, stale_projections=None,
+                   projections_age_hours=None, trade_targets=None, trade_error=None,
+                   starters_on_bye=None, next_week=None, next_bye=None,
+                   next_week_holes=None, waiver_targets=None, waiver_error=None,
+                   stale_intel_dropped=0, injury_source_notes=None,
+                   official_week=None, official_week_played=False,
+                   official_week_earlier=False, roster_unreadable=False,
+                   starters_set=None, signed_out=False, game_day=None,
+                   locked=None, waiver_unchecked=(), waiver_blocked=False):
+    """The full digest for one run, as a list of `Block`s.
+
+    Every line is added to `lines`, and `cut` ends a block there, so no line
+    is ever outside one. `plain` is those lines; `sffl.feed_text` draws the
+    same blocks for JarvisOS.
 
     `kind` is "friday" or "sunday". `sidelined` is a list of (name, status)
     for roster players excluded from the lineup. `current_starters` is a
@@ -827,6 +873,14 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         subtitle = "What changed since the last report. Kickoff is close."
 
     lines = [title, subtitle, ""]
+    blocks = []
+
+    def cut(name, data=None):
+        done = sum(len(b.lines) for b in blocks)
+        if lines[done:]:
+            blocks.append(Block(name, lines[done:], data))
+
+    cut("title")
 
     if capture_error and roster_unreadable:
         lines.append("!! ROSTER PAGE UNREADABLE: %s" % capture_error)
@@ -837,7 +891,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                      "wrong advice. Check the lineup on CBS directly.")
         lines.append("Fix: CBS has a row shape src/sffl/cbs_roster.py does "
                      "not read. This is not a login problem.")
-        return "\n".join(lines)
+        cut("failed")
+        return blocks
 
     if capture_error:
         lines.append("!! CAPTURE FAILED: %s" % capture_error)
@@ -851,7 +906,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append("Check your lineup on CBS directly. CBS did not say "
                          "you are signed out, so logging in again is "
                          "unlikely to help.")
-        return "\n".join(lines)
+        cut("failed")
+        return blocks
 
     if projections_capture_error:
         lines.append("!! ALL PROJECTIONS CAPTURE FAILED: %s"
@@ -862,7 +918,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append("CBS signed us out after your roster was read, so no "
                          "lineup can be scored.")
             lines.append("Fix: ./.venv/bin/python ops/cbs_login.py")
-            return "\n".join(lines)
+            cut("failed")
+            return blocks
         lines.append("Your ROSTER was read successfully, but none of the "
                      "four position-group projection pages could be "
                      "captured or parsed this run, so no lineup can be "
@@ -871,10 +928,12 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("Fix: check CBS's stats-main pages directly (they may "
                      "be down or slow), or re-run this job again shortly; "
                      "re-running cbs_login.py will not help here.")
-        return "\n".join(lines)
+        cut("failed")
+        return blocks
 
     lines.append(_roster_age_line(roster_age_days))
     lines.append("")
+    cut("roster-age")
     locked = locked or Locked()
     # {key: what to say about him} for everyone who stays where he is.
     marks = dict((_norm(k), "kickoff not known") for k in locked.unsure)
@@ -889,6 +948,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         and not any(r.points is None
                     and _norm((r.name, r.pos, r.team)) not in marks
                     for r in roster_board or [])))
+    cut("open-slots")
 
     # AHEAD of the lineup and the news, because both are built ON these
     # inputs: if the projections are the wrong week or days old, every
@@ -907,6 +967,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("   is a DIFFERENT week. Treat the lineup below as")
         lines.append("   unverified and check CBS directly.")
         lines.append("")
+        cut("wrong-week")
     if stale_projections is not None:
         age_h, newest = stale_projections
         lines.append("!! STALE PROJECTIONS: the freshest page says it was")
@@ -920,6 +981,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("Projections page updated %.0f hours ago."
                      % projections_age_hours)
         lines.append("")
+    cut("projections-age")
 
     # Placed ahead of every news block, deliberately: this is the one thing
     # in the whole message that tells Jeff to DO something before kickoff.
@@ -937,6 +999,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                 "the wrong one." % (why, sorted(_UNEVALUATED_REASONS)))
 
     lines.extend(_locked_lines(locked))
+    cut("locked")
     if current_starters is not None and not locked.problem:
         start, sit = _start_sit_diff(lineup_result, current_starters,
                                      sidelined, unevaluated, marks)
@@ -959,6 +1022,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         else:
             lines.append("  lineup is already optimal - no changes to make.")
         lines.append("")
+        cut("moves", (start, sit))
 
         if unevaluated:
             # Immediately under START/SIT, because this is the scope of the
@@ -976,6 +1040,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                 for name, pos, _why in rows:
                     lines.append("    - %s (%s)" % (name, pos or "?"))
             lines.append("")
+            cut("not-scored")
 
     # THE NEWS BELOW IS ONLY AS GOOD AS THE FETCH THAT PRODUCED IT, so say
     # so BEFORE any of it, not on stderr where the phone will never see it.
@@ -997,6 +1062,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         for note in injury_source_notes or []:
             lines.append(note)
         lines.append("")
+    cut("news-age")
 
     no_news = ("  NOT FETCHED - see the injury-data warning above. This is "
                "not a clean bill of health." if injury_error else None)
@@ -1014,6 +1080,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append(no_news or
                          "  no status changes since the previous report.")
         lines.append("")
+        cut("changed", changed)
 
     # EVERY row, INCLUDING the ones the Sunday change block just led with. A
     # changed row used to be REMOVED from this split, on the reasoning that
@@ -1051,6 +1118,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
     else:
         lines.append(no_news or "  no designations on your roster.")
     lines.append("")
+    cut("status", official)
 
     # Shown SEPARATELY and never merged into the official block: the official
     # report is the record, intel supplements it and never overrides it. When
@@ -1068,11 +1136,13 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("  (%d older item(s) hidden - about games already played)"
                      % stale_intel_dropped)
     lines.append("")
+    cut("intel", intel)
 
     if sidelined:
         lines.append("EXCLUDED from the lineup - will not play:")
         lines.extend("  - %s (%s)" % (n, s) for n, s in sidelined)
         lines.append("")
+        cut("sidelined")
 
     # A HOLE outranks everything else here: it is the only thing in the
     # digest that cannot be fixed after kickoff. Shown on BOTH days.
@@ -1107,6 +1177,8 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append("  week's lineup and clear before his game.")
         lines.extend(_unchecked_lines(waiver_unchecked))
         lines.append("")
+    cut("waivers", (waiver_targets, _unchecked_lines(waiver_unchecked))
+        if waiver_targets and not waiver_error else None)
 
     if next_week_holes:
         lines.append("!! NEXT WEEK (%s) YOU CANNOT FILL: %s"
@@ -1116,12 +1188,14 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
                      "it.")
         lines.append("   CBS processes claims overnight, Tuesday to Saturday.")
         lines.append("")
+        cut("holes")
     if next_bye and kind == "tuesday":
         lines.append("NEXT WEEK (%s) ON BYE:"
                      % (next_week if next_week is not None else "?"))
         for name, pos in next_bye:
             lines.append("     %-22s %s" % (name, pos))
         lines.append("")
+        cut("next-bye", next_bye)
 
     if starters_on_bye:
         lines.append("!! ON BYE BUT STILL IN YOUR LINEUP - these score ZERO:")
@@ -1135,6 +1209,7 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
             lines.append("   roster at that slot, not because they will play.")
         lines.append("   Pick up a replacement while the waiver window is open.")
         lines.append("")
+        cut("on-bye", starters_on_bye)
 
     if trade_error:
         lines.append("TRADE TARGETS unavailable: %s" % trade_error)
@@ -1156,35 +1231,43 @@ def compose(kind, roster_age_days, reports, lineup_result, sidelined,
         lines.append("TRADE TARGETS: nobody on another roster would improve")
         lines.append("  your rest-of-season lineup.")
         lines.append("")
+    cut("trades", trade_targets if not trade_error else None)
 
+    which = (" IF NO GAME HAS STARTED" if locked.problem else
+             " YOU CAN STILL SET" if marks else "")
     lines.append("BEST LINEUP%s (%.2f pts, this league's scoring):"
-                 % (" IF NO GAME HAS STARTED" if locked.problem else
-                    " YOU CAN STILL SET" if marks else "",
-                    lineup_result.total))
+                 % (which, lineup_result.total))
     status_of = dict((_norm((r.name, r.pos, r.team)), r)
                      for r in roster_board or [])
+    rows = []
     for slot, pick in lineup_result.slots:
         if pick is None:
+            rows.append(Row(slot, None, None, []))
             lines.append("  %-6s %s" % (slot, "-- UNFILLED"))
-        else:
-            bye = ""
-            if starters_on_bye and (pick.name, pick.pos) in set(starters_on_bye):
-                bye = "   BYE"
-            points = "%.2f" % pick.points
-            key = _norm((pick.name, pick.pos, pick.team))
-            if key in marks:
-                # He is in the lineup because CBS holds him there, so he may
-                # be out, or never have been scored.
-                row = status_of.get(key)
-                bye = "   " + marks[key]
-                if row is not None and row.points is None:
-                    points = "--"
-                if row is not None and row.status:
-                    bye += " (%s)" % row.status
-            lines.append("  %-6s %-20s %6s%s" % (slot, pick.name, points, bye))
+            continue
+        notes = []
+        if starters_on_bye and (pick.name, pick.pos) in set(starters_on_bye):
+            notes = ["BYE"]
+        points = "%.2f" % pick.points
+        key = _norm((pick.name, pick.pos, pick.team))
+        if key in marks:
+            # He is in the lineup because CBS holds him there, so he may
+            # be out, or never have been scored.
+            row = status_of.get(key)
+            notes = [marks[key]]
+            if row is not None and row.points is None:
+                points = None
+            if row is not None and row.status:
+                notes[0] += " (%s)" % row.status
+        rows.append(Row(slot, pick.name, points, notes))
+        lines.append("  %-6s %-20s %6s%s" % (
+            slot, pick.name, points or "--", "".join("   " + n for n in notes)))
+    cut("lineup", (which, lineup_result.total, rows))
 
     if roster_board is not None:
+        bench, rows = _bench_block(roster_board, lineup_result, marks)
         lines.append("")
-        lines.extend(_bench_block(roster_board, lineup_result, marks))
+        lines.extend(bench)
+        cut("bench", rows)
 
-    return "\n".join(lines)
+    return blocks

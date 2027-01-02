@@ -28,13 +28,28 @@ Handoff notes for a fresh session. Read this first, then the spec and the releva
 - isotonic_dataset: `127` players / `2339` player-weeks
 - interpolated_dataset: `46` players / `777` player-weeks
 - weekly_groups: `RB-WR-TE`, `TQB`, `DST`, `K`, `RB-WR-TE-ROS`, `TQB-ROS`, `DST-ROS`, `K-ROS`
-- full_suite: `2540` passed
+- full_suite: `2584` passed
 
 <!-- END MACHINE-CHECKED FACTS -->
 
 `top10_bias` is **+4.1025**, positive. It is not −0.25: that number was fabricated, sat in
 two docstrings and a test for weeks, and cost this project real time before anyone
 measured it. Never quote a diagnostic from memory.
+
+## THE DIGEST HAS TABLES IN JARVISOS 2027-01-01: built on `john/digest-tables-0101`
+
+How it works: `docs/operations/in-season-alerting.md`, "What the Feed shows".
+
+- **It goes live only after the Control Room's update that draws tables in the Feed**
+  (`pepper/feed-tap-0101`, staged 2027-01-01). The live Feed draws none, so before that update
+  these would show as bare `|` lines.
+- **The plain text didn't change.** All 32 archived digests were made again with the old and the
+  new code and print the same words, so the log and `season_page`, which reads it, are as before.
+- **The links have a table of their own,** because only in a cell does the Feed show an address as
+  its host. That host is 51 characters, too wide to stand beside the numbers.
+- **Widths:** the Feed wraps cells, and turns a table into cards only when its longest words don't
+  fit. A locked player has a `*`, not the word, so that his row stays on one line.
+- **Not checked live:** nothing was sent, and no phone has shown it.
 
 ## OUTPUT/ HAS A GUARD AND THE NTFY IS FIXED WORDS 2027-01-01: built on `john/output-guard-0101`
 

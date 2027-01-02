@@ -112,8 +112,9 @@ class _JobSent(object):
         self.answer = JobAlert(False, True, None)
 
     def __call__(self, kind, title, body, severity="warning", actions=None,
-                 dry_run=False):
+                 dry_run=False, feed=None):
         self.calls.append({"kind": kind, "title": title, "body": body,
+                           "feed": feed,
                            "severity": severity, "dry_run": dry_run,
                            "actions": list(actions or [])})
         return self.answer

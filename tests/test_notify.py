@@ -167,14 +167,14 @@ _LEAGUE = "https://stripesfantasyfootballleague.football.cbssports.com/x"
 def test_only_a_league_url_is_offered():
     # A link is a thing Jeff TAPS on his phone. An attacker-chosen URL here is
     # a phishing link delivered by his own tooling.
-    assert notify._allowed_actions(
+    assert notify.allowed_actions(
         [("ADD Foo", _LEAGUE), ("Click", "https://evil.example.com/phish")]
     ) == [("ADD Foo", _LEAGUE)]
-    assert notify._allowed_actions(None) == []
+    assert notify.allowed_actions(None) == []
 
 
 def test_at_most_three_links_are_offered():
-    assert len(notify._allowed_actions(
+    assert len(notify.allowed_actions(
         [("A%d" % i, _LEAGUE) for i in range(6)])) == notify.MAX_ACTIONS == 3
 
 

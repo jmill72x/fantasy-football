@@ -203,7 +203,7 @@ Since 2026-12-21 (board 3ca52078). `sffl.notify.deliver` is the one place the or
 for the three digests and for a failed collection:
 
 1. **JarvisOS.** The Jarvis command `~/Projects/.worktrees/jarvis-release/bin/job-alert`
-   gets the whole digest, one `ADD <player>: <url>` line per claim link and a last line
+   gets the whole digest with tables ("What the Feed shows" below) and a last line
    `Sent <date, time>` (it takes the same words within ten minutes for one alert). The
    lock screen shows a fixed title for the kind; the digest is in the Feed, a tap away.
 2. **ntfy, unless the command exited 0 and its JSON line says `"send_ntfy": false`.**
@@ -216,7 +216,30 @@ for the three digests and for a failed collection:
 3. **#john-madden** is the command's job: while Discord is on it posts there itself (and
    exits 1, so ntfy goes too). `deliver` posts there only when the command's JSON line
    doesn't say that it dealt with Discord: missing, crashed, timed out or refused. After a
-   timeout that can post twice.
+   timeout that can post twice. It gets the plain text, since it draws no tables.
+
+### What the Feed shows
+
+Since 2027-01-01 the digest has two forms, made from the same blocks
+(`alert.compose_blocks`), so they can't disagree:
+
+- **The log and the terminal** print the plain text, as before. It holds everything, so
+  the digest can still be read there when JarvisOS is down.
+- **JarvisOS** gets Markdown (`sffl.feed_text`): warnings, what Jeff can still do (Tuesday
+  waivers first, other days start/sit first), the lineup and the bench, then the news. A `*`
+  by a name means his game has started.
+
+Every name and every piece of news is escaped (`feed_text.esc`), so a page can't break a
+table or make a link or a heading. The only links are `notify.allowed_actions`'s, in a table of
+their own under the waivers: in a cell the Feed shows `Name (address)` as the name and the
+address's host, and our host is too long to stand beside the numbers. A new block in `compose_blocks` reaches the Feed by itself, as plain paragraphs.
+
+**It needs a Feed that draws Markdown tables.** The live one did not on 2027-01-01; the
+Control Room's update (`pepper/feed-tap-0101`) does, and has to be live first. Without it a
+table shows as its bare `|` lines.
+
+`[FEED TEXT FAILED]` in the log means the tables could not be made. JarvisOS then got the
+plain text, and the run exits 1.
 
 | Alert | `--kind` | `--severity` | Why |
 |---|---|---|---|
@@ -648,8 +671,8 @@ full rationale for keeping them distinct.
 ## "The ADD link opened a plain player list"
 
 Each waiver target in the Tuesday and Friday digests carries an ADD link that opens CBS
-with the add already staged (`?default_add=<POS>:<id>`): a line at the end of the digest in
-the JarvisOS Feed. Two things to know on the phone:
+with the add already staged (`?default_add=<POS>:<id>`): the player's name
+under "Tap a name to add him on CBS" in the JarvisOS Feed. Two things to know on the phone:
 
 - **If it lands on a plain player list, tap the link again.** You were probably not
   logged in: CBS sent you through its login page and lost the staged add on the way. The

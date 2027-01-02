@@ -146,7 +146,12 @@ def topic_from_keychain(account=KEYCHAIN_ACCOUNT):
 MAX_ACTIONS = 3
 
 
-def _allowed_actions(actions):
+# No space, line break, bracket or `|`: each could end the link, or the table
+# cell it stands in.
+_PLAIN_URL = re.compile(r"[A-Za-z0-9:/._?=&%+~-]+")
+
+
+def allowed_actions(actions):
     """[(clean_label, url)] for the actions that may be offered at all.
 
     The Feed's and Discord's link lines both come from here, so the two
@@ -156,11 +161,13 @@ def _allowed_actions(actions):
     phishing link delivered by his own tooling. Labels are sanitised rather
     than trusted, because they are built from CBS player names, which are
     remote data: a line break would forge an extra line in the post. A label
-    with nothing left after that is dropped, action and all.
+    with nothing left after that is dropped, action and all. So is a URL
+    that `_PLAIN_URL` refuses, since its end comes from a page too.
     """
     out = []
     for label, url in (actions or [])[:MAX_ACTIONS]:
-        if not url.startswith(LEAGUE_URL_PREFIX):
+        if (not url.startswith(LEAGUE_URL_PREFIX)
+                or not _PLAIN_URL.fullmatch(url)):
             continue
         clean = "".join(ch for ch in str(label) if ch not in ",;\r\n").strip()
         if not clean:
@@ -277,7 +284,7 @@ def send_discord(title, body, dry_run=False, actions=None,
 
     `actions` are [(label, url)]. Each becomes a `<label>: <url>` line after
     a blank line, which Discord renders as a tappable link, vetted by
-    `_allowed_actions` as the Feed's are.
+    `allowed_actions` as the Feed's are.
 
     THE BODY GOES ON STDIN AS UTF-8 BYTES, not text: launchd sets no LANG,
     so a text-mode pipe would encode with whatever the locale happened to
@@ -370,7 +377,7 @@ def _with_links(body, actions):
     Neither the Feed nor Discord has buttons; both turn a bare URL on its
     own line into a tappable link.
     """
-    links = _allowed_actions(actions)
+    links = allowed_actions(actions)
     if not links:
         return body
     return body + "\n\n" + "\n".join("%s: %s" % link for link in links)
@@ -383,7 +390,7 @@ def _run_stamp():
 
 def job_alert(kind, title, body, severity="warning", actions=None,
               dry_run=False, runner=subprocess.run, command=None,
-              timeout=JOB_ALERT_TIMEOUT_S):
+              timeout=JOB_ALERT_TIMEOUT_S, feed=None):
     """Hand one alert to JarvisOS. Returns a `JobAlert`. Starting the command
     never raises; `deliver` covers whatever else could.
 
@@ -392,6 +399,10 @@ def job_alert(kind, title, body, severity="warning", actions=None,
     is, and believing it would lose the alert on every channel. A missing
     command, a crash, a timeout, a refusal (2) or a dry run (3) all mean
     "send ntfy".
+
+    `feed` is the same alert as the Feed's own Markdown, with its links where
+    they belong (`sffl.feed_text`); given one, it goes out instead of `body`
+    and `actions`.
 
     THE BODY ENDS WITH THE TIME IT WAS SENT. The command takes the same kind,
     title and body within ten minutes for one alert and pushes it once, so two
@@ -416,7 +427,8 @@ def job_alert(kind, title, body, severity="warning", actions=None,
     if dry_run:
         argv.append("--dry-run")
     try:
-        text = "%s\n\nSent %s" % (_with_links(body, actions), _run_stamp())
+        text = "%s\n\nSent %s" % (feed or _with_links(body, actions),
+                                  _run_stamp())
         # The digest printed so far goes to the log before the command's own
         # stderr lines do. Only stdout is captured, to read the JSON line.
         sys.stdout.flush()
@@ -461,7 +473,7 @@ def job_alert(kind, title, body, severity="warning", actions=None,
 
 
 def deliver(kind, title, body, severity="warning", actions=None,
-            dry_run=False, on_sent=None):
+            dry_run=False, on_sent=None, feed=None):
     """Send one alert to Jeff: JarvisOS first, ntfy unless that worked.
 
     Returns the list of delivery problems, empty when there were none, and
@@ -479,6 +491,9 @@ def deliver(kind, title, body, severity="warning", actions=None,
     everyday answer while Discord is on, and for every critical alert until
     Jeff ends that) is not a problem.
 
+    `feed` is the alert as JarvisOS should show it (`job_alert`). Discord gets
+    `body`, since it draws no tables.
+
     `on_sent()` is called when a channel takes the alert, at once, so a later
     channel that hangs can't hide it. Never on a dry run. Not called at all
     means that the alert did not leave the mini.
@@ -487,7 +502,7 @@ def deliver(kind, title, body, severity="warning", actions=None,
     on_sent = on_sent or (lambda: None)
     try:
         job = job_alert(kind, title, body, severity=severity, actions=actions,
-                        dry_run=dry_run)
+                        dry_run=dry_run, feed=feed)
     except Exception:
         # Anything `job_alert` did not foresee, such as an answer nested so
         # deep that reading it raises RecursionError.

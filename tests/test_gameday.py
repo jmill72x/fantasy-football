@@ -180,7 +180,7 @@ def check(tmp_path, monkeypatch, capsys):
     alerts = []
 
     def job_alert(kind, title, body, severity="warning", actions=None,
-                  dry_run=False):
+                  dry_run=False, feed=None):
         alerts.append((kind, title, body, severity, dry_run))
         return JobAlert(True, True, None)
 

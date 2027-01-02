@@ -3026,7 +3026,7 @@ def _cmd_alert(args):
                             PROJECTION_PAGE_FAILED, STALE_INJURIES_MINUTES,
                             BoardRow, STALE_PROJECTIONS_HOURS,
                             _start_sit_diff, alert_severity,
-                            compose, push_kind)
+                            compose_blocks, plain, push_kind)
     from sffl.calibrate import load_curves
     from sffl.capture import CaptureError, SessionExpired, capture
     from sffl.pool import score_season, score_season_calibrated
@@ -3048,6 +3048,7 @@ def _cmd_alert(args):
     from sffl.injuries import for_roster, fresh_intel, read as read_injuries
     from sffl.injuries import (report_week_from, reports_from,
                                rows_to_reports, source_notes_from)
+    from sffl.feed_text import feed_text
     from sffl.league import load_league
     from sffl.lineup import HELD, Candidate, best_lineup
     from sffl.notify import deliver
@@ -3933,40 +3934,42 @@ def _cmd_alert(args):
     # itself - this used to be a second, stdout-only implementation of that
     # same diff living here, which the alert.py owner flagged as certain to
     # drift from compose's own rendering. One implementation now: compose's.
-    body = compose(args.kind, age_days, reports, result, sidelined,
-                   capture_error=capture_error,
-                   roster_unreadable=roster_unreadable,
-                   starters_set=starters_set,
-                   signed_out=signed_out or signed_out_midway,
-                   game_day=game_day, locked=locked,
-                   current_starters=current_starters,
-                   unevaluated_starters=unevaluated_starters,
-                   injury_error=injury_error,
-                   injuries_age_minutes=injuries_age_minutes,
-                   projections_capture_error=projections_capture_error,
-                   roster_board=roster_board,
-                   week_mismatch=week_mismatch,
-                   stale_projections=stale_projections,
-                   projections_age_hours=projections_age_hours,
-                   trade_targets=trade_targets, trade_error=trade_error,
-                   waiver_targets=waiver_targets, waiver_error=waiver_error,
-                   waiver_unchecked=waiver_unchecked,
-                   waiver_blocked=waiver_blocked,
-                   starters_on_bye=starters_on_bye,
-                   stale_intel_dropped=stale_intel_dropped,
-                   next_week=args.week + 1, next_bye=next_bye,
-                   next_week_holes=next_week_holes,
-                   injury_source_notes=injury_source_notes,
-                   official_week=official_week,
-                   official_week_played=(
-                       args.kind == "tuesday" and official_week is not None
-                       and official_week <= args.week),
-                   # Friday or Sunday reading a report from before this
-                   # week (nflverse not yet updated): say so, so last
-                   # week's Questionable is not read as this week's.
-                   official_week_earlier=(
-                       args.kind != "tuesday" and official_week is not None
-                       and official_week < args.week))
+    blocks = compose_blocks(
+        args.kind, age_days, reports, result, sidelined,
+        capture_error=capture_error,
+        roster_unreadable=roster_unreadable,
+        starters_set=starters_set,
+        signed_out=signed_out or signed_out_midway,
+        game_day=game_day, locked=locked,
+        current_starters=current_starters,
+        unevaluated_starters=unevaluated_starters,
+        injury_error=injury_error,
+        injuries_age_minutes=injuries_age_minutes,
+        projections_capture_error=projections_capture_error,
+        roster_board=roster_board,
+        week_mismatch=week_mismatch,
+        stale_projections=stale_projections,
+        projections_age_hours=projections_age_hours,
+        trade_targets=trade_targets, trade_error=trade_error,
+        waiver_targets=waiver_targets, waiver_error=waiver_error,
+        waiver_unchecked=waiver_unchecked,
+        waiver_blocked=waiver_blocked,
+        starters_on_bye=starters_on_bye,
+        stale_intel_dropped=stale_intel_dropped,
+        next_week=args.week + 1, next_bye=next_bye,
+        next_week_holes=next_week_holes,
+        injury_source_notes=injury_source_notes,
+        official_week=official_week,
+        official_week_played=(
+            args.kind == "tuesday" and official_week is not None
+            and official_week <= args.week),
+        # Friday or Sunday reading a report from before this
+        # week (nflverse not yet updated): say so, so last
+        # week's Questionable is not read as this week's.
+        official_week_earlier=(
+            args.kind != "tuesday" and official_week is not None
+            and official_week < args.week))
+    body = digest = plain(blocks)
 
     # A PARTIAL capture failure - one to three of the four position-group
     # pages, with the roster and at least one other page still good - must
@@ -4116,10 +4119,13 @@ def _cmd_alert(args):
                    by_name.name, by_name.pos, by_name.team))
         body = body + "\n\n" + "\n".join(dis_banner)
 
+    # Every banner added above, for the Feed's own version of the digest.
+    problems_text = body[len(digest):]
     # At the TOP, unlike the banners above, and on every path (a capture
     # failure included): every number in the digest rests on these values.
-    if season_mismatches:
-        body = "\n".join(season_mod.banner(season_mismatches)) + "\n\n" + body
+    top = season_mod.banner(season_mismatches) if season_mismatches else []
+    if top:
+        body = "\n".join(top) + "\n\n" + body
 
     print(body)
 
@@ -4135,7 +4141,19 @@ def _cmd_alert(args):
     for t in (waiver_targets or []):
         name, pos, pid = t[0], t[1], t[4]
         if pid:
-            actions.append(("ADD %s" % name, CLAIM_STAGE_URL % (pos, pid)))
+            # The position too: one NFL team can be a TQB and a DST target.
+            actions.append(("ADD %s %s" % (name, pos),
+                            CLAIM_STAGE_URL % (pos, pid)))
+
+    # The same digest with tables, for the Feed. Whatever goes wrong here, the
+    # plain one still goes out.
+    try:
+        feed, feed_problem = feed_text(args.kind, blocks, actions=actions,
+                                       top=top, problems=problems_text), None
+    except Exception as exc:
+        feed, feed_problem = None, type(exc).__name__
+        print("\n[FEED TEXT FAILED] %s - the plain digest goes instead"
+              % feed_problem)
     title = "SFFL %s" % ("%s game day" % game_day if game_day
                          else args.kind.title())
 
@@ -4160,7 +4178,7 @@ def _cmd_alert(args):
         title, body, actions=actions, dry_run=args.dry_run,
         severity=alert_severity(args.kind, starters_out,
                                 unchecked=starters_unchecked),
-        on_sent=lambda: _write_outcome(outcome, OUTCOME_SENT))
+        on_sent=lambda: _write_outcome(outcome, OUTCOME_SENT), feed=feed)
     if outcome and not os.path.exists(outcome):
         _write_outcome(outcome, OUTCOME_NOT_SENT)
 
@@ -4194,6 +4212,8 @@ def _cmd_alert(args):
         (id_coverage_losses, "a projections page came back without CBS ids"),
         (id_name_disagreements, "a roster row's CBS id and name disagree"),
         (delivery_problems, "delivery: " + ", ".join(delivery_problems)),
+        (feed_problem, "the Feed's tables could not be made (%s), so it got "
+                       "the plain digest" % feed_problem),
     ) if bad]
     if problems:
         print("ERROR: %s alert: %s" % (args.kind, "; ".join(problems)),
@@ -4240,7 +4260,7 @@ def _cmd_alert(args):
     # sffl.season) counts too: the run asked CBS for the wrong week or scored
     # with another season's profile, however clean the rest looks.
     return 1 if (capture_error or projections_capture_error
-                or injury_fetch_failed or delivery_problems
+                or injury_fetch_failed or delivery_problems or feed_problem
                 or group_failures or designation_failures
                 or cross_group_duplicates or id_coverage_losses
                 or residual_projection_duplicates or id_name_disagreements
